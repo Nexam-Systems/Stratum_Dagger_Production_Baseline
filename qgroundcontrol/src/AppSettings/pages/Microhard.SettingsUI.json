@@ -1,0 +1,47 @@
+{
+    "version": 1,
+    "fileType": "SettingsUI",
+    "groups": [
+        {
+            "heading": "Link Quality Monitor",
+            "keywords": [
+                "microhard",
+                "radio",
+                "snr",
+                "link quality",
+                "telnet",
+                "uplink",
+                "downlink"
+            ],
+            "controls": [
+                {
+                    "setting": "microhardSettings.linkMonitorEnabled"
+                },
+                {
+                    "setting": "microhardSettings.groundRadioHost",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                },
+                {
+                    "setting": "microhardSettings.airRadioHost",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                },
+                {
+                    "setting": "microhardSettings.telnetPort",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                },
+                {
+                    "setting": "microhardSettings.username",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                },
+                {
+                    "setting": "microhardSettings.password",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                },
+                {
+                    "setting": "microhardSettings.pollIntervalMs",
+                    "enableWhen": "QGroundControl.settingsManager.microhardSettings.linkMonitorEnabled.rawValue"
+                }
+            ]
+        }
+    ]
+}

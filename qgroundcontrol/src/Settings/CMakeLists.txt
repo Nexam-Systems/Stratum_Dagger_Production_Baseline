@@ -47,6 +47,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         RTKSettings.h
         NTRIPSettings.cc
         NTRIPSettings.h
+        MicrohardSettings.cc
+        MicrohardSettings.h
         SettingsGroup.cc
         SettingsGroup.h
         SettingsManager.cc

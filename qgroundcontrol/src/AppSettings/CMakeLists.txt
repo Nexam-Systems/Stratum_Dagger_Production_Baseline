@@ -26,6 +26,7 @@ set(_generated_qml_names
     GeneralSettings.qml
     LoggingSettings.qml
     MapsSettings.qml
+    MicrohardLinkSettings.qml
     NTRIPSettings.qml
     PlanViewSettings.qml
     PX4LogTransferSettings.qml

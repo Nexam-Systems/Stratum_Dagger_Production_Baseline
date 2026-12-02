@@ -13,6 +13,7 @@
 #include "TargetFetchManager.h"
 #include "AudioOutput.h"
 #include "NTRIPManager.h"
+#include "MicrohardLinkMonitor.h"
 #include "MAVLinkSigningKeys.h"
 #include "MissionCommandTree.h"
 #include "VideoManager.h"
@@ -44,6 +45,7 @@ QGroundControlQmlGlobal::QGroundControlQmlGlobal(QObject *parent)
     , _adsbVehicleManager(ADSBVehicleManager::instance())
     , _targetFetchManager(TargetFetchManager::instance())
     , _ntripManager(NTRIPManager::instance())
+    , _microhardLinkMonitor(MicrohardLinkMonitor::instance())
     , _qgcPositionManager(QGCPositionManager::instance())
     , _missionCommandTree(MissionCommandTree::instance())
     , _mavlinkSigningKeys(MAVLinkSigningKeys::instance())

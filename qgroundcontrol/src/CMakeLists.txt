@@ -48,6 +48,7 @@ add_subdirectory(FlightMap)
 add_subdirectory(FollowMe)
 add_subdirectory(Gimbal)
 add_subdirectory(GPS)
+add_subdirectory(Microhard)     # STRATUM KAN-54: Microhard link-quality monitor (SNR via Telnet)
 add_subdirectory(Utilities)
 # Must be added after Utilities — links QGCLogging/QGCFileSystem/QGCNetwork/QGCCompression.
 add_subdirectory(LogManager)

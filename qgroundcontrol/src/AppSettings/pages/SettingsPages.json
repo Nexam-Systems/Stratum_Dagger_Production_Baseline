@@ -77,6 +77,13 @@
             "pageDefinition": "NTRIP.SettingsUI.json"
         },
         {
+            "name": "Radio Link",
+            "qml": "MicrohardLinkSettings.qml",
+            "icon": "qrc:/InstrumentValueIcons/radio.svg",
+            "visible": "QGroundControl.corePlugin.stratumDevBuild",
+            "pageDefinition": "Microhard.SettingsUI.json"
+        },
+        {
             "name": "PX4 Log Transfer",
             "qml": "PX4LogTransferSettings.qml",
             "icon": "qrc:/InstrumentValueIcons/inbox-download.svg",
