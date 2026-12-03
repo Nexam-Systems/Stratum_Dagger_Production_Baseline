@@ -486,18 +486,25 @@ Item {
             visible:      _is3DMode
         }
 
+        // STRATUM KAN-55: instantiate the 3D scene as a module type (via the
+        // QGroundControl.Viewer3D import) rather than by raw qrc URL. URL loading
+        // bypassed the module's type registration and broke the AOT-compiled Qt
+        // lookups inside the Viewer3D documents at runtime ("Qt was a singleton at
+        // compile time, but is not a singleton anymore").
+        Component {
+            id: viewer3DSceneComponent
+            Viewer3DModel { }
+        }
+
         Connections {
             target: QGCViewer3DManager
             function onDisplayModeChanged() {
                 if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D) {
                     if (!viewer3DLoader.item) {
-                        viewer3DLoader.setSource(
-                            "qrc:/qml/QGroundControl/Viewer3D/Models3D/Viewer3DModel.qml",
-                            { missionController: Qt.binding(() => _missionController) }
-                        )
+                        viewer3DLoader.sourceComponent = viewer3DSceneComponent
                     }
                 } else if (!_keepSceneAlive) {
-                    viewer3DLoader.source = ""
+                    viewer3DLoader.sourceComponent = undefined
                 }
             }
         }
@@ -505,9 +512,9 @@ Item {
         // STRATUM KAN-55: round 2D/3D map toggle in the bottom-left corner of the map
         // (that corner is clear of all overlays). Flips the flight view between the 2D
         // map and the Viewer3D perspective scene, where the vehicle is rendered at its
-        // actual altitude above the map-tile ground plane. Mirrors the control-panel
-        // button colour effects (hover / press highlight) but keeps the idle background
-        // fully transparent per design.
+        // actual altitude above the map-tile ground plane. Carries the control panel's
+        // live state accent (ring + label; solid fill while pressed) but keeps the idle
+        // background fully transparent per design.
         Button {
             id:              mapDimensionToggle
             anchors.left:    flightSurface.left
@@ -520,6 +527,9 @@ Item {
             visible:         QGroundControl.settingsManager.viewer3DSettings.enabled.rawValue &&
                              !QGroundControl.videoManager.fullScreen &&
                              (_mainWindowIsMap || _is3DMode)
+
+            readonly property color _accent:     widgetLayer.commandAccentColor
+            readonly property color _accentText: widgetLayer.commandAccentTextColor
 
             Accessible.name: _is3DMode ? qsTr("Switch map to 2D") : qsTr("Switch map to 3D")
             ToolTip.visible: hovered
@@ -538,16 +548,15 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment:   Text.AlignVCenter
                 font.bold:           true
-                color:               mapDimensionToggle.pressed ? qgcPal.buttonHighlightText :
-                                         (qgcPal.highContrast ? qgcPal.buttonText : qgcPal.text)
+                color:               mapDimensionToggle.pressed ? mapDimensionToggle._accentText : mapDimensionToggle._accent
             }
 
             background: Rectangle {
                 radius:       height / 2
-                color:        mapDimensionToggle.pressed ? qgcPal.buttonHighlight :
-                                  (mapDimensionToggle.hovered ? qgcPal.toolStripHoverColor : "transparent")
-                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
-                border.color: qgcPal.buttonBorder
+                color:        mapDimensionToggle.pressed ? mapDimensionToggle._accent :
+                                  (mapDimensionToggle.hovered ? Qt.rgba(mapDimensionToggle._accent.r, mapDimensionToggle._accent.g, mapDimensionToggle._accent.b, 0.3) : "transparent")
+                border.width: 2
+                border.color: mapDimensionToggle._accent
             }
         }
 
