@@ -27,6 +27,7 @@
 #elif defined(Q_OS_WIN)
     #include <qt_windows.h>
     #include <dbghelp.h> // MINIDUMP_* types; dbghelp.dll itself is loaded dynamically
+    #include <csignal>   // SIGABRT hook for abort()/qFatal diagnostics
     #include <iostream>
     #include <iterator>  // std::size
     #include <cwchar>    // swprintf
@@ -235,10 +236,31 @@ LONG WINAPI WindowsUnhandledExceptionFilter(EXCEPTION_POINTERS* ep)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// STRATUM KAN-55: abort()/qFatal() terminate without ever reaching the unhandled-
+// exception filter, leaving no trace at all. Hook SIGABRT so those deaths also emit
+// a stderr line and a minidump (all threads' stacks) before the process dies.
+void WindowsAbortSignalHandler(int)
+{
+    const HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (h && (h != INVALID_HANDLE_VALUE)) {
+        DWORD ignored = 0;
+        const char msg[] = "QGC: abort() called (qFatal/assert); writing minidump\n";
+        (void) WriteFile(h, msg, (DWORD)sizeof(msg) - 1, &ignored, nullptr);
+        (void) FlushFileBuffers(h);
+    }
+    (void) OutputDebugStringW(L"QGC: abort() called (qFatal/assert)\n");
+
+    writeCrashMiniDump(nullptr);
+    if (g_crashDumpPath[0]) {
+        reportCrashLine(0xDEADDEAD /* marker: abort, not SEH */, nullptr, true);
+    }
+}
+
 void setWindowsErrorModes(bool quietWindowsAsserts)
 {
     (void) SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     g_prevUef = SetUnhandledExceptionFilter(WindowsUnhandledExceptionFilter);
+    (void) signal(SIGABRT, WindowsAbortSignalHandler);
 
 #if defined(_MSC_VER)
     (void) _set_invalid_parameter_handler(WindowsInvalidParameterHandler);
