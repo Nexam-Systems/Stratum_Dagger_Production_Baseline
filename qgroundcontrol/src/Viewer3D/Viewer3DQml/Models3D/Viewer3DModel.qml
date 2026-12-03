@@ -66,8 +66,10 @@ View3D {
     camera: standAloneScene.cameraOne
 
     environment: SceneEnvironment {
+        // STRATUM KAN-55: Medium MSAA - High MSAA plus the rest of the scene overloaded
+        // end-of-life GPU drivers (GeForce 920M class); the GCS GPU is not guaranteed.
         antialiasingMode: SceneEnvironment.MSAA
-        antialiasingQuality: SceneEnvironment.High
+        antialiasingQuality: SceneEnvironment.Medium
         backgroundMode: SceneEnvironment.Color
         clearColor: _skyColor
 

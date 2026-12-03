@@ -43,19 +43,14 @@ Node {
         eulerRotation.x: 180
     }
 
+    // STRATUM KAN-55: shadow rendering disabled. Cascaded shadow maps with PCF16 soft
+    // shadows crashed end-of-life GPU drivers (e.g. GeForce 920M, Kepler/R470 branch)
+    // on scene load, and shadows add little to a terrain-map scene. The GCS hardware
+    // GPU is not guaranteed, so the 3D scene stays conservative by default.
     DirectionalLight {
         brightness: 0.6
-        castsShadow: true
-        csmBlendRatio: 0.1
-        csmNumSplits: 3
+        castsShadow: false
         eulerRotation.x: 0
-        lockShadowmapTexels: true
-        pcfFactor: 2.0
-        shadowBias: 5
-        shadowFactor: 50
-        shadowMapFar: viewDistance
-        shadowMapQuality: Light.ShadowMapQualityHigh
-        softShadowQuality: Light.PCF16
     }
 
     DirectionalLight {
