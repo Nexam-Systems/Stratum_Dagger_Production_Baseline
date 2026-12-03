@@ -513,8 +513,9 @@ Item {
         // (that corner is clear of all overlays). Flips the flight view between the 2D
         // map and the Viewer3D perspective scene, where the vehicle is rendered at its
         // actual altitude above the map-tile ground plane. Carries the control panel's
-        // live state accent (ring + label; solid fill while pressed) but keeps the idle
-        // background fully transparent per design.
+        // live state accent via the same state-accent mapping as FlyViewToolStrip.qml
+        // (ring + label; solid fill while pressed) but keeps the idle background fully
+        // transparent per design.
         Button {
             id:              mapDimensionToggle
             anchors.left:    flightSurface.left
@@ -528,8 +529,16 @@ Item {
                              !QGroundControl.videoManager.fullScreen &&
                              (_mainWindowIsMap || _is3DMode)
 
-            readonly property color _accent:     widgetLayer.commandAccentColor
-            readonly property color _accentText: widgetLayer.commandAccentTextColor
+            readonly property color _accent:     !_activeVehicle ? (qgcPal.lightTheme ? qgcPal.colorGrey : "#6B7280") :
+                                                     _activeVehicle.flightMode === qsTr("Abort") ? (qgcPal.lightTheme ? qgcPal.colorOrange : "#F59E0B") :
+                                                     (_activeVehicle.flightMode === qsTr("Engagement") ||
+                                                      _activeVehicle.flightMode === qsTr("Vision Engagement") ||
+                                                      _activeVehicle.flightMode === qsTr("PN Engagement")) ? (qgcPal.lightTheme ? qgcPal.colorRed : "#DC2626") :
+                                                         (_activeVehicle.flightMode === qsTr("Standoff") ||
+                                                          _activeVehicle.flightMode === qsTr("Takeoff") ||
+                                                          _activeVehicle.flightMode === _activeVehicle.pauseFlightMode ||
+                                                          _activeVehicle.flying) ? (qgcPal.lightTheme ? qgcPal.colorGreen : "#22C55E") : (qgcPal.lightTheme ? qgcPal.colorBlue : "#1E88E5")
+            readonly property color _accentText: _activeVehicle || qgcPal.lightTheme ? "#FFFFFF" : "#1A1A1A"
 
             Accessible.name: _is3DMode ? qsTr("Switch map to 2D") : qsTr("Switch map to 3D")
             ToolTip.visible: hovered

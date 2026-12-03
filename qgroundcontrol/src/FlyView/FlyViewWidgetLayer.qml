@@ -31,11 +31,6 @@ Item {
     readonly property string holdCommand: toolStrip.holdCommand
     readonly property bool holdComplete: toolStrip.holdComplete
     readonly property color holdColor: toolStrip.holdColor     // KAN-53: hold bar colour (button colour once complete)
-    // STRATUM KAN-55: live state accent of the command strip (blue on ground / green
-    // flying / red engagement / olive no-vehicle), re-exported so the map's 2D/3D
-    // toggle can carry the same colour effect as the control-panel buttons.
-    readonly property color commandAccentColor:     toolStrip.accentColor
-    readonly property color commandAccentTextColor: toolStrip.accentTextColor
     property var    standoffController              // STRATUM: forwarded to the dropper drop check
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
