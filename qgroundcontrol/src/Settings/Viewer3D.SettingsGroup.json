@@ -6,7 +6,7 @@
             "name": "enabled",
             "shortDesc": "Enable 3D terrain and building visualization alongside the 2D map.",
             "type": "bool",
-            "default": false,
+            "default": true,
             "label": "Enable the 3D viewer",
             "keywords": "3d view,3d map,enable 3d"
         },

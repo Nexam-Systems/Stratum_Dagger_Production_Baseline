@@ -28,6 +28,7 @@ public:
     bool mapLoaded() const override { return _mapLoadedFlag; }
     QGeoCoordinate gpsRef() const override { return _gpsRefPoint; }
     std::pair<QGeoCoordinate, QGeoCoordinate> mapBoundingBox() const override { return {_coordinateMin, _coordinateMax}; }
+    void setStandaloneRegion(const QGeoCoordinate &center, double radiusMeters) override;
 
     float buildingLevelHeight() const { return _buildingLevelHeight; }
 
@@ -54,4 +55,5 @@ private:
     float _buildingLevelHeight = 0;
     bool _gpsRefSet = false;
     bool _mapLoadedFlag = false;
+    bool _standaloneRegion = false;     ///< STRATUM KAN-55: region synthesized without an OSM file
 };

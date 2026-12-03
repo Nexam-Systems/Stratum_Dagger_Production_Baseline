@@ -502,6 +502,55 @@ Item {
             }
         }
 
+        // STRATUM KAN-55: round 2D/3D map toggle in the bottom-left corner of the map
+        // (that corner is clear of all overlays). Flips the flight view between the 2D
+        // map and the Viewer3D perspective scene, where the vehicle is rendered at its
+        // actual altitude above the map-tile ground plane. Mirrors the control-panel
+        // button colour effects (hover / press highlight) but keeps the idle background
+        // fully transparent per design.
+        Button {
+            id:              mapDimensionToggle
+            anchors.left:    flightSurface.left
+            anchors.bottom:  flightSurface.bottom
+            anchors.margins: _toolsMargin
+            width:           ScreenTools.defaultFontPixelHeight * 2.5
+            height:          width
+            z:               QGroundControl.zOrderWidgets
+            hoverEnabled:    !ScreenTools.isMobile
+            visible:         QGroundControl.settingsManager.viewer3DSettings.enabled.rawValue &&
+                             !QGroundControl.videoManager.fullScreen &&
+                             (_mainWindowIsMap || _is3DMode)
+
+            Accessible.name: _is3DMode ? qsTr("Switch map to 2D") : qsTr("Switch map to 3D")
+            ToolTip.visible: hovered
+            ToolTip.text:    Accessible.name
+
+            onClicked: {
+                if (_is3DMode) {
+                    QGCViewer3DManager.setDisplayMode(QGCViewer3DManager.Map)
+                } else {
+                    QGCViewer3DManager.requestView3D(mapControl.center)
+                }
+            }
+
+            contentItem: QGCLabel {
+                text:                _is3DMode ? qsTr("2D") : qsTr("3D")
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment:   Text.AlignVCenter
+                font.bold:           true
+                color:               mapDimensionToggle.pressed ? qgcPal.buttonHighlightText :
+                                         (qgcPal.highContrast ? qgcPal.buttonText : qgcPal.text)
+            }
+
+            background: Rectangle {
+                radius:       height / 2
+                color:        mapDimensionToggle.pressed ? qgcPal.buttonHighlight :
+                                  (mapDimensionToggle.hovered ? qgcPal.toolStripHoverColor : "transparent")
+                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
+                border.color: qgcPal.buttonBorder
+            }
+        }
+
         // STRATUM: map click "Set standoff here" -> open the Set Standoff panel
         // pre-filled with the clicked coordinate (same panel as the ribbon button).
         Connections {
