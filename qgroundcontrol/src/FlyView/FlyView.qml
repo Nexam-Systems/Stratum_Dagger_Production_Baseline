@@ -512,10 +512,10 @@ Item {
         // STRATUM KAN-55: round 2D/3D map toggle in the bottom-left corner of the map
         // (that corner is clear of all overlays). Flips the flight view between the 2D
         // map and the Viewer3D perspective scene, where the vehicle is rendered at its
-        // actual altitude above the map-tile ground plane. Carries the control panel's
-        // live state accent via the same state-accent mapping as FlyViewToolStrip.qml
-        // (ring + label; solid fill while pressed) but keeps the idle background fully
-        // transparent per design.
+        // actual altitude above the map-tile ground plane. Rendered exactly like the
+        // right control-panel command buttons (ToolStripHoverButton accent path): solid
+        // state-accent fill, hover highlight, pressed highlight - using the same
+        // state-accent mapping as FlyViewToolStrip.qml.
         Button {
             id:              mapDimensionToggle
             anchors.left:    flightSurface.left
@@ -557,15 +557,18 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment:   Text.AlignVCenter
                 font.bold:           true
-                color:               mapDimensionToggle.pressed ? mapDimensionToggle._accentText : mapDimensionToggle._accent
+                color:               qgcPal.highContrast ? (mapDimensionToggle.pressed ? qgcPal.buttonHighlightText : qgcPal.buttonText)
+                                                         : mapDimensionToggle._accentText
             }
 
             background: Rectangle {
                 radius:       height / 2
-                color:        mapDimensionToggle.pressed ? mapDimensionToggle._accent :
-                                  (mapDimensionToggle.hovered ? Qt.rgba(mapDimensionToggle._accent.r, mapDimensionToggle._accent.g, mapDimensionToggle._accent.b, 0.3) : "transparent")
-                border.width: 2
-                border.color: mapDimensionToggle._accent
+                color:        qgcPal.highContrast ? (mapDimensionToggle.pressed ? qgcPal.buttonHighlight : qgcPal.button)
+                                  : mapDimensionToggle.pressed ? qgcPal.buttonHighlight
+                                  : mapDimensionToggle.hovered ? qgcPal.toolStripHoverColor
+                                  : mapDimensionToggle._accent
+                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
+                border.color: qgcPal.buttonBorder
             }
         }
 

@@ -26,6 +26,7 @@
     #include <CoreFoundation/CoreFoundation.h>
 #elif defined(Q_OS_WIN)
     #include <qt_windows.h>
+    #include <dbghelp.h> // MINIDUMP_* types; dbghelp.dll itself is loaded dynamically
     #include <iostream>
     #include <iterator>  // std::size
     #include <cwchar>    // swprintf
@@ -110,22 +111,108 @@ void WindowsInvalidParameterHandler([[maybe_unused]] const wchar_t* expression,
 
 LPTOP_LEVEL_EXCEPTION_FILTER g_prevUef = nullptr;
 
+// STRATUM KAN-55: best-effort minidump so native crashes are diagnosable. This filter
+// returns EXCEPTION_EXECUTE_HANDLER, which suppresses WER entirely (no Event Viewer
+// entry, no %LOCALAPPDATA%\CrashDumps dump) - so without writing our own dump the only
+// trace of a crash is one stderr line. dbghelp.dll is loaded on demand inside the
+// filter; everything is best-effort and failures are ignored.
+void writeCrashMiniDump(EXCEPTION_POINTERS* ep, wchar_t (&dumpPath)[MAX_PATH])
+{
+    dumpPath[0] = L'\0';
+
+    const HMODULE dbgHelp = LoadLibraryW(L"dbghelp.dll");
+    if (!dbgHelp) {
+        return;
+    }
+
+    using MiniDumpWriteDumpFn = BOOL (WINAPI *)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE,
+                                                PMINIDUMP_EXCEPTION_INFORMATION,
+                                                PMINIDUMP_USER_STREAM_INFORMATION,
+                                                PMINIDUMP_CALLBACK_INFORMATION);
+    const auto writeDump = reinterpret_cast<MiniDumpWriteDumpFn>(
+        reinterpret_cast<void*>(GetProcAddress(dbgHelp, "MiniDumpWriteDump")));
+    if (!writeDump) {
+        return;
+    }
+
+    wchar_t tempDir[MAX_PATH] = {};
+    const DWORD tempLen = GetTempPathW(MAX_PATH, tempDir);
+    if ((tempLen == 0) || (tempLen >= MAX_PATH)) {
+        return;
+    }
+
+#if defined(_MSC_VER)
+    (void) _snwprintf_s(dumpPath, _TRUNCATE, L"%sStratumCrash-%lu.dmp", tempDir, GetCurrentProcessId());
+#else
+    (void) swprintf(dumpPath, MAX_PATH, L"%sStratumCrash-%lu.dmp", tempDir, GetCurrentProcessId());
+#endif
+
+    const HANDLE file = CreateFileW(dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        dumpPath[0] = L'\0';
+        return;
+    }
+
+    MINIDUMP_EXCEPTION_INFORMATION mdei = {};
+    mdei.ThreadId = GetCurrentThreadId();
+    mdei.ExceptionPointers = ep;
+    mdei.ClientPointers = FALSE;
+
+    const BOOL ok = writeDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                              MiniDumpNormal, ep ? &mdei : nullptr, nullptr, nullptr);
+    (void) CloseHandle(file);
+    if (!ok) {
+        (void) DeleteFileW(dumpPath);
+        dumpPath[0] = L'\0';
+    }
+}
+
 LONG WINAPI WindowsUnhandledExceptionFilter(EXCEPTION_POINTERS* ep)
 {
     const DWORD code = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionCode : 0;
-    wchar_t buf[128] = {};
+    const void* addr = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionAddress : nullptr;
+
+    // STRATUM KAN-55: resolve the faulting module + offset so one stderr line is enough
+    // to localize a crash (Qt DLL vs GPU driver vs our code).
+    wchar_t modPath[MAX_PATH] = {};
+    uintptr_t modOffset = reinterpret_cast<uintptr_t>(addr);
+    HMODULE mod = nullptr;
+    if (addr && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCWSTR>(addr), &mod) && mod) {
+        (void) GetModuleFileNameW(mod, modPath, MAX_PATH);
+        modOffset = reinterpret_cast<uintptr_t>(addr) - reinterpret_cast<uintptr_t>(mod);
+    }
+
+    wchar_t dumpPath[MAX_PATH] = {};
+    writeCrashMiniDump(ep, dumpPath);
+
+    wchar_t buf[1024] = {};
 #if defined(_MSC_VER)
-    (void) _snwprintf_s(buf, _TRUNCATE, L"QGC: unhandled SEH 0x%08lX\n", static_cast<unsigned long>(code));
+    (void) _snwprintf_s(buf, _TRUNCATE, L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
+                        static_cast<unsigned long>(code),
+                        modPath[0] ? modPath : L"<unknown module>",
+                        static_cast<unsigned long long>(modOffset),
+                        dumpPath[0] ? dumpPath : L"<none>");
 #else
-    (void) swprintf(buf, static_cast<int>(std::size(buf)), L"QGC: unhandled SEH 0x%08lX\n", static_cast<unsigned long>(code));
+    (void) swprintf(buf, static_cast<int>(std::size(buf)), L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
+                    static_cast<unsigned long>(code),
+                    modPath[0] ? modPath : L"<unknown module>",
+                    static_cast<unsigned long long>(modOffset),
+                    dumpPath[0] ? dumpPath : L"<none>");
 #endif
     (void) OutputDebugStringW(buf);
 
     const HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
     if (h && (h != INVALID_HANDLE_VALUE)) {
+        char narrow[1024] = {};
+        const int len = WideCharToMultiByte(CP_UTF8, 0, buf, -1, narrow, sizeof(narrow) - 1, nullptr, nullptr);
         DWORD ignored = 0;
-        const char narrow[] = "QGC: unhandled SEH\n";
-        (void) WriteFile(h, narrow, (DWORD)sizeof(narrow) - 1, &ignored, nullptr);
+        if (len > 1) {
+            (void) WriteFile(h, narrow, (DWORD)(len - 1), &ignored, nullptr);
+        } else {
+            const char fallback[] = "QGC: unhandled SEH\n";
+            (void) WriteFile(h, fallback, (DWORD)sizeof(fallback) - 1, &ignored, nullptr);
+        }
     }
 
     return EXCEPTION_EXECUTE_HANDLER;
