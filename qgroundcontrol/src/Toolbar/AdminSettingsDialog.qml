@@ -14,6 +14,7 @@ QGCPopupDialog {
 
     readonly property var _admin:     QGroundControl.settingsManager.adminSettings
     readonly property var _flyView:   QGroundControl.settingsManager.flyViewSettings
+    readonly property var _microhard: QGroundControl.settingsManager.microhardSettings
     readonly property bool _unlocked: _admin ? _admin.unlocked : false
 
     QGCPalette { id: qgcPal }
@@ -358,6 +359,60 @@ QGCPopupDialog {
                 Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 58
                 wrapMode:            Text.WordWrap
                 text:                qsTr("Shared AES-128 key used to decode asset serial numbers in Application Settings > Assets.")
+            }
+
+            // STRATUM KAN-54: Microhard link-quality monitor overrides. Defaults match the
+            // standard Microhard configuration; only change these when a radio pair uses
+            // non-default addresses or credentials.
+            QGCLabel {
+                Layout.topMargin:   ScreenTools.defaultFontPixelHeight / 2
+                text:               qsTr("Microhard radio link")
+                font.bold:          true
+            }
+            FactCheckBox {
+                text: qsTr("Monitor link quality (SNR)")
+                fact: _microhard ? _microhard.linkMonitorEnabled : null
+            }
+            GridLayout {
+                columns:        2
+                columnSpacing:  ScreenTools.defaultFontPixelWidth
+                rowSpacing:     ScreenTools.defaultFontPixelHeight / 3
+                enabled:        _microhard ? _microhard.linkMonitorEnabled.rawValue : false
+
+                QGCLabel { text: qsTr("Ground radio IP") }
+                FactTextField {
+                    fact:                  _microhard ? _microhard.groundRadioHost : null
+                    Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 24
+                }
+
+                QGCLabel { text: qsTr("Air radio IP") }
+                FactTextField {
+                    fact:                  _microhard ? _microhard.airRadioHost : null
+                    Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 24
+                }
+
+                QGCLabel { text: qsTr("Telnet port") }
+                FactTextField {
+                    fact:                  _microhard ? _microhard.telnetPort : null
+                    Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 16
+                }
+
+                QGCLabel { text: qsTr("Username") }
+                FactTextField {
+                    fact:                  _microhard ? _microhard.username : null
+                    Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 24
+                }
+
+                QGCLabel { text: qsTr("Password") }
+                FactTextField {
+                    fact:                  _microhard ? _microhard.password : null
+                    Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 24
+                }
+            }
+            QGCLabel {
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 58
+                wrapMode:            Text.WordWrap
+                text:                qsTr("Addresses used to poll the radios over Telnet for the UL/DL SNR readout on the top status bar. The ground radio reports downlink SNR; the air radio (reached across the RF link) reports uplink SNR. Changes reconnect immediately.")
             }
 
             Rectangle {

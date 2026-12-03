@@ -145,6 +145,21 @@ Item {
         return (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss
     }
 
+    // STRATUM KAN-54: Microhard link quality polled over Telnet. UL = SNR measured at
+    // the air radio (ground->air), DL = SNR measured at the ground radio (air->ground).
+    // Cells show only while a radio Telnet session is up; a direction with no fresh
+    // reading shows "--" rather than a stale value.
+    readonly property var _mhMonitor: QGroundControl.microhardLinkMonitor
+    function _snrText(db, valid) {
+        return valid ? db + " dB" : "--"
+    }
+    function _snrColor(db, valid) {
+        if (!valid)   return _dimColor
+        if (db < 15)  return qgcPal.colorRed
+        if (db < 25)  return qgcPal.colorOrange
+        return _valueColor
+    }
+
     function _avgTempText() {
         return _thermal && _thermal.freshCount > 0 && isFinite(_thermal.averageC)
                ? _thermal.averageC.toFixed(1) + " \u00b0C" : "--"
@@ -503,6 +518,30 @@ Item {
             Cell { label: qsTr("VEH\u2192STDF");  value: root._dist(root._vehStandoffM); minContentWidth: ScreenTools.defaultFontPixelWidth * 7 }
             Divider {}
             Cell { label: qsTr("HOME\u2192VEH");  value: root._dist(root._homeVehM); minContentWidth: ScreenTools.defaultFontPixelWidth * 7 }
+
+            // STRATUM KAN-54: Microhard uplink/downlink SNR, next to the RTL-PNR timer.
+            Divider { visible: ulSnrCell.visible }
+            Cell {
+                id: ulSnrCell
+                label: qsTr("UL SNR")
+                value: root._snrText(root._mhMonitor ? root._mhMonitor.uplinkSnrDb : 0,
+                                     root._mhMonitor ? root._mhMonitor.uplinkSnrValid : false)
+                valueColor: root._snrColor(root._mhMonitor ? root._mhMonitor.uplinkSnrDb : 0,
+                                           root._mhMonitor ? root._mhMonitor.uplinkSnrValid : false)
+                visible: !!root._mhMonitor && root._mhMonitor.linkConnected
+                minContentWidth: ScreenTools.defaultFontPixelWidth * 6
+            }
+            Divider { visible: dlSnrCell.visible }
+            Cell {
+                id: dlSnrCell
+                label: qsTr("DL SNR")
+                value: root._snrText(root._mhMonitor ? root._mhMonitor.downlinkSnrDb : 0,
+                                     root._mhMonitor ? root._mhMonitor.downlinkSnrValid : false)
+                valueColor: root._snrColor(root._mhMonitor ? root._mhMonitor.downlinkSnrDb : 0,
+                                           root._mhMonitor ? root._mhMonitor.downlinkSnrValid : false)
+                visible: !!root._mhMonitor && root._mhMonitor.linkConnected
+                minContentWidth: ScreenTools.defaultFontPixelWidth * 6
+            }
 
             // STRATUM KAN-21: RTL-PNR countdown, relocated from the map. Amber stand-out
             // colour (red/orange as the deadline nears) with a pulsing "heartbeat" glow.

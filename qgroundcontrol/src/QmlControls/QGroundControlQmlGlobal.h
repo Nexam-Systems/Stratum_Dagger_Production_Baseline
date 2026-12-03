@@ -20,6 +20,7 @@ class MultiVehicleManager;
 class QGCCorePlugin;
 class QGCMapEngineManager;
 class NTRIPManager;
+class MicrohardLinkMonitor;
 class QGCPalette;
 class QGCPositionManager;
 class SettingsManager;
@@ -29,6 +30,7 @@ class QmlObjectListModel;
 Q_MOC_INCLUDE("ADSBVehicleManager.h")
 Q_MOC_INCLUDE("TargetFetchManager.h")
 Q_MOC_INCLUDE("NTRIPManager.h")
+Q_MOC_INCLUDE("MicrohardLinkMonitor.h")
 Q_MOC_INCLUDE("FactGroup.h")
 Q_MOC_INCLUDE("LinkManager.h")
 Q_MOC_INCLUDE("MAVLinkSigningKeys.h")
@@ -73,6 +75,7 @@ public:
     Q_PROPERTY(ADSBVehicleManager*  adsbVehicleManager      READ    adsbVehicleManager      CONSTANT)
     Q_PROPERTY(TargetFetchManager*  targetFetch             READ    targetFetch             CONSTANT)   ///< STRATUM: relayed XC25 target
     Q_PROPERTY(NTRIPManager*        ntripManager            READ    ntripManager            CONSTANT)
+    Q_PROPERTY(MicrohardLinkMonitor* microhardLinkMonitor   READ    microhardLinkMonitor    CONSTANT)   ///< STRATUM KAN-54: radio link quality (SNR)
     Q_PROPERTY(QGCCorePlugin*       corePlugin              READ    corePlugin              CONSTANT)
     Q_PROPERTY(MissionCommandTree*  missionCommandTree      READ    missionCommandTree      CONSTANT)
     Q_PROPERTY(MAVLinkSigningKeys*   mavlinkSigningKeys      READ    mavlinkSigningKeys      CONSTANT)
@@ -174,6 +177,7 @@ public:
     ADSBVehicleManager*     adsbVehicleManager  ()  { return _adsbVehicleManager; }
     TargetFetchManager*     targetFetch         ()  { return _targetFetchManager; }
     NTRIPManager*           ntripManager        ()  { return _ntripManager; }
+    MicrohardLinkMonitor*   microhardLinkMonitor()  { return _microhardLinkMonitor; }
     QmlUnitsConversion*     unitsConversion     ()  { return &_unitsConversion; }
     static QGeoCoordinate   flightMapPosition   ()  { return _coord; }
     static double           flightMapZoom       ()  { return _zoom; }
@@ -227,6 +231,7 @@ private:
     ADSBVehicleManager*     _adsbVehicleManager     = nullptr;
     TargetFetchManager*     _targetFetchManager     = nullptr;
     NTRIPManager*           _ntripManager           = nullptr;
+    MicrohardLinkMonitor*   _microhardLinkMonitor   = nullptr;
     QGCPositionManager*     _qgcPositionManager     = nullptr;
     MissionCommandTree*     _missionCommandTree     = nullptr;
     MAVLinkSigningKeys*     _mavlinkSigningKeys     = nullptr;

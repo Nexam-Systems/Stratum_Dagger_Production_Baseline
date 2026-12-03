@@ -1,0 +1,62 @@
+{
+    "version": 1,
+    "fileType": "FactMetaData",
+    "QGC.MetaData.Facts": [
+        {
+            "name": "linkMonitorEnabled",
+            "shortDesc": "Monitor Microhard link quality",
+            "longDesc": "Poll the Microhard radios over Telnet for link quality (SNR) and show it on the top status bar",
+            "type": "bool",
+            "default": true,
+            "label": "Monitor Microhard link quality"
+        },
+        {
+            "name": "groundRadioHost",
+            "shortDesc": "Ground radio address",
+            "longDesc": "IP address of the ground-side Microhard radio. Its reported SNR is the downlink (air to ground) quality.",
+            "type": "string",
+            "default": "192.168.168.1",
+            "label": "Ground radio address"
+        },
+        {
+            "name": "airRadioHost",
+            "shortDesc": "Air radio address",
+            "longDesc": "IP address of the air-side Microhard radio (reached across the RF link). Its reported SNR is the uplink (ground to air) quality.",
+            "type": "string",
+            "default": "192.168.168.2",
+            "label": "Air radio address"
+        },
+        {
+            "name": "telnetPort",
+            "shortDesc": "Telnet port",
+            "type": "uint16",
+            "default": 23,
+            "label": "Telnet port"
+        },
+        {
+            "name": "username",
+            "shortDesc": "Telnet username",
+            "type": "string",
+            "default": "admin",
+            "label": "Username"
+        },
+        {
+            "name": "password",
+            "shortDesc": "Telnet password",
+            "type": "string",
+            "default": "admin",
+            "label": "Password"
+        },
+        {
+            "name": "pollIntervalMs",
+            "shortDesc": "Poll interval (ms)",
+            "longDesc": "How often each radio is queried for link quality, in milliseconds",
+            "type": "uint32",
+            "default": 1000,
+            "min": 250,
+            "max": 30000,
+            "decimalPlaces": 0,
+            "label": "Poll interval (ms)"
+        }
+    ]
+}
