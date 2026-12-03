@@ -116,9 +116,19 @@ LPTOP_LEVEL_EXCEPTION_FILTER g_prevUef = nullptr;
 // entry, no %LOCALAPPDATA%\CrashDumps dump) - so without writing our own dump the only
 // trace of a crash is one stderr line. dbghelp.dll is loaded on demand inside the
 // filter; everything is best-effort and failures are ignored.
-void writeCrashMiniDump(EXCEPTION_POINTERS* ep, wchar_t (&dumpPath)[MAX_PATH])
+//
+// All buffers live in static storage, not on the stack: on a stack-overflow exception
+// (0xC00000FD) the filter runs on the few guard pages that remain, and stack-hungry
+// locals would double-fault and kill the process before anything is reported.
+wchar_t g_crashDumpPath[MAX_PATH] = {};
+wchar_t g_crashModPath[MAX_PATH] = {};
+wchar_t g_crashTempDir[MAX_PATH] = {};
+wchar_t g_crashMsgW[1024] = {};
+char g_crashMsgN[1024] = {};
+
+void writeCrashMiniDump(EXCEPTION_POINTERS* ep)
 {
-    dumpPath[0] = L'\0';
+    g_crashDumpPath[0] = L'\0';
 
     const HMODULE dbgHelp = LoadLibraryW(L"dbghelp.dll");
     if (!dbgHelp) {
@@ -135,21 +145,20 @@ void writeCrashMiniDump(EXCEPTION_POINTERS* ep, wchar_t (&dumpPath)[MAX_PATH])
         return;
     }
 
-    wchar_t tempDir[MAX_PATH] = {};
-    const DWORD tempLen = GetTempPathW(MAX_PATH, tempDir);
+    const DWORD tempLen = GetTempPathW(MAX_PATH, g_crashTempDir);
     if ((tempLen == 0) || (tempLen >= MAX_PATH)) {
         return;
     }
 
 #if defined(_MSC_VER)
-    (void) _snwprintf_s(dumpPath, _TRUNCATE, L"%sStratumCrash-%lu.dmp", tempDir, GetCurrentProcessId());
+    (void) _snwprintf_s(g_crashDumpPath, MAX_PATH, _TRUNCATE, L"%sStratumCrash-%lu.dmp", g_crashTempDir, GetCurrentProcessId());
 #else
-    (void) swprintf(dumpPath, MAX_PATH, L"%sStratumCrash-%lu.dmp", tempDir, GetCurrentProcessId());
+    (void) swprintf(g_crashDumpPath, MAX_PATH, L"%sStratumCrash-%lu.dmp", g_crashTempDir, GetCurrentProcessId());
 #endif
 
-    const HANDLE file = CreateFileW(dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE file = CreateFileW(g_crashDumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-        dumpPath[0] = L'\0';
+        g_crashDumpPath[0] = L'\0';
         return;
     }
 
@@ -162,8 +171,50 @@ void writeCrashMiniDump(EXCEPTION_POINTERS* ep, wchar_t (&dumpPath)[MAX_PATH])
                               MiniDumpNormal, ep ? &mdei : nullptr, nullptr, nullptr);
     (void) CloseHandle(file);
     if (!ok) {
-        (void) DeleteFileW(dumpPath);
-        dumpPath[0] = L'\0';
+        (void) DeleteFileW(g_crashDumpPath);
+        g_crashDumpPath[0] = L'\0';
+    }
+}
+
+void reportCrashLine(DWORD code, const void* addr, bool withDumpPath)
+{
+    // STRATUM KAN-55: resolve the faulting module + offset so one stderr line is enough
+    // to localize a crash (Qt DLL vs GPU driver vs our code).
+    g_crashModPath[0] = L'\0';
+    uintptr_t modOffset = reinterpret_cast<uintptr_t>(addr);
+    HMODULE mod = nullptr;
+    if (addr && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCWSTR>(addr), &mod) && mod) {
+        (void) GetModuleFileNameW(mod, g_crashModPath, MAX_PATH);
+        modOffset = reinterpret_cast<uintptr_t>(addr) - reinterpret_cast<uintptr_t>(mod);
+    }
+
+#if defined(_MSC_VER)
+    (void) _snwprintf_s(g_crashMsgW, std::size(g_crashMsgW), _TRUNCATE, L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
+                        static_cast<unsigned long>(code),
+                        g_crashModPath[0] ? g_crashModPath : L"<unknown module>",
+                        static_cast<unsigned long long>(modOffset),
+                        (withDumpPath && g_crashDumpPath[0]) ? g_crashDumpPath : L"<none>");
+#else
+    (void) swprintf(g_crashMsgW, static_cast<int>(std::size(g_crashMsgW)), L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
+                    static_cast<unsigned long>(code),
+                    g_crashModPath[0] ? g_crashModPath : L"<unknown module>",
+                    static_cast<unsigned long long>(modOffset),
+                    (withDumpPath && g_crashDumpPath[0]) ? g_crashDumpPath : L"<none>");
+#endif
+    (void) OutputDebugStringW(g_crashMsgW);
+
+    const HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (h && (h != INVALID_HANDLE_VALUE)) {
+        const int len = WideCharToMultiByte(CP_UTF8, 0, g_crashMsgW, -1, g_crashMsgN, sizeof(g_crashMsgN) - 1, nullptr, nullptr);
+        DWORD ignored = 0;
+        if (len > 1) {
+            (void) WriteFile(h, g_crashMsgN, (DWORD)(len - 1), &ignored, nullptr);
+        } else {
+            const char fallback[] = "QGC: unhandled SEH\n";
+            (void) WriteFile(h, fallback, (DWORD)sizeof(fallback) - 1, &ignored, nullptr);
+        }
+        (void) FlushFileBuffers(h);
     }
 }
 
@@ -172,47 +223,13 @@ LONG WINAPI WindowsUnhandledExceptionFilter(EXCEPTION_POINTERS* ep)
     const DWORD code = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionCode : 0;
     const void* addr = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionAddress : nullptr;
 
-    // STRATUM KAN-55: resolve the faulting module + offset so one stderr line is enough
-    // to localize a crash (Qt DLL vs GPU driver vs our code).
-    wchar_t modPath[MAX_PATH] = {};
-    uintptr_t modOffset = reinterpret_cast<uintptr_t>(addr);
-    HMODULE mod = nullptr;
-    if (addr && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                   reinterpret_cast<LPCWSTR>(addr), &mod) && mod) {
-        (void) GetModuleFileNameW(mod, modPath, MAX_PATH);
-        modOffset = reinterpret_cast<uintptr_t>(addr) - reinterpret_cast<uintptr_t>(mod);
-    }
-
-    wchar_t dumpPath[MAX_PATH] = {};
-    writeCrashMiniDump(ep, dumpPath);
-
-    wchar_t buf[1024] = {};
-#if defined(_MSC_VER)
-    (void) _snwprintf_s(buf, _TRUNCATE, L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
-                        static_cast<unsigned long>(code),
-                        modPath[0] ? modPath : L"<unknown module>",
-                        static_cast<unsigned long long>(modOffset),
-                        dumpPath[0] ? dumpPath : L"<none>");
-#else
-    (void) swprintf(buf, static_cast<int>(std::size(buf)), L"QGC: unhandled SEH 0x%08lX at %ls+0x%llX (dump: %ls)\n",
-                    static_cast<unsigned long>(code),
-                    modPath[0] ? modPath : L"<unknown module>",
-                    static_cast<unsigned long long>(modOffset),
-                    dumpPath[0] ? dumpPath : L"<none>");
-#endif
-    (void) OutputDebugStringW(buf);
-
-    const HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
-    if (h && (h != INVALID_HANDLE_VALUE)) {
-        char narrow[1024] = {};
-        const int len = WideCharToMultiByte(CP_UTF8, 0, buf, -1, narrow, sizeof(narrow) - 1, nullptr, nullptr);
-        DWORD ignored = 0;
-        if (len > 1) {
-            (void) WriteFile(h, narrow, (DWORD)(len - 1), &ignored, nullptr);
-        } else {
-            const char fallback[] = "QGC: unhandled SEH\n";
-            (void) WriteFile(h, fallback, (DWORD)sizeof(fallback) - 1, &ignored, nullptr);
-        }
+    // Report first (cheapest, most important), then attempt the dump and re-report the
+    // final line including the dump path. On a stack overflow the dump write may fail,
+    // but the first line will already be out.
+    reportCrashLine(code, addr, false);
+    writeCrashMiniDump(ep);
+    if (g_crashDumpPath[0]) {
+        reportCrashLine(code, addr, true);
     }
 
     return EXCEPTION_EXECUTE_HANDLER;
