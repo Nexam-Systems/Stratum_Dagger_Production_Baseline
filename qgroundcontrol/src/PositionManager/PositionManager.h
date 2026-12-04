@@ -8,6 +8,7 @@
 
 class QNmeaPositionInfoSource;
 class QGCCompass;
+class QTimer;
 
 class QGCPositionManager : public QObject
 {
@@ -18,6 +19,11 @@ class QGCPositionManager : public QObject
     Q_PROPERTY(QGeoCoordinate gcsPosition                   READ gcsPosition                    NOTIFY gcsPositionChanged)
     Q_PROPERTY(qreal          gcsHeading                    READ gcsHeading                     NOTIFY gcsHeadingChanged)
     Q_PROPERTY(qreal          gcsPositionHorizontalAccuracy READ gcsPositionHorizontalAccuracy  NOTIFY gcsPositionHorizontalAccuracyChanged)
+    // STRATUM KAN-56 (#97): GCS/Operator Position source + staleness. The OP supports a
+    // live source (GCS GNSS) and a manual surveyed entry (flyViewSettings.opManual*),
+    // and is marked stale when the live source stops updating.
+    Q_PROPERTY(bool           gcsPositionManualSource       READ gcsPositionManualSource        NOTIFY gcsPositionSourceChanged)
+    Q_PROPERTY(bool           gcsPositionStale              READ gcsPositionStale               NOTIFY gcsPositionStaleChanged)
 
 public:
     explicit QGCPositionManager(QObject *parent = nullptr);
@@ -31,6 +37,8 @@ public:
     QGeoCoordinate gcsPosition() const { return _gcsPosition; }
     qreal gcsHeading() const { return _gcsHeading; }
     qreal gcsPositionHorizontalAccuracy() const { return _gcsPositionHorizontalAccuracy; }
+    bool gcsPositionManualSource() const { return _manualSource; }      // STRATUM KAN-56
+    bool gcsPositionStale() const { return _stale; }                    // STRATUM KAN-56
     QGeoPositionInfo geoPositionInfo() const { return _geoPositionInfo; }
     QGeoPositionInfoSource::Error gcsPositioningError() const { return _gcsPositioningError; }
 
@@ -43,6 +51,8 @@ signals:
     void gcsHeadingChanged(qreal gcsHeading);
     void positionInfoUpdated(QGeoPositionInfo update);
     void gcsPositionHorizontalAccuracyChanged(qreal gcsPositionHorizontalAccuracy);
+    void gcsPositionSourceChanged();    // STRATUM KAN-56
+    void gcsPositionStaleChanged();     // STRATUM KAN-56
 
 private slots:
     void _positionUpdated(const QGeoPositionInfo &update);
@@ -63,9 +73,20 @@ private:
     void _checkPermission();
     void _setGCSHeading(qreal newGCSHeading);
     void _setGCSPosition(const QGeoCoordinate &newGCSPosition);
+    // STRATUM KAN-56 (#97)
+    void _initOperatorSource();
+    void _applyOperatorSource();
+    void _setStale(bool stale);
 
     bool _usingPluginSource = false;
     int _updateInterval = 0;
+
+    // STRATUM KAN-56 (#97)
+    bool _manualSource = false;
+    bool _stale = false;
+    QGeoCoordinate _lastLivePosition;
+    qreal _lastLiveHeading = qQNaN();
+    QTimer *_staleTimer = nullptr;
 
     QGeoPositionInfo _geoPositionInfo;
     QGeoPositionInfoSource::Error  _gcsPositioningError = QGeoPositionInfoSource::NoError;
