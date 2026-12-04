@@ -60,24 +60,32 @@ void TerrainQueryCoordinator::_doSetHomeTerrainReceived(bool success, QList<doub
         if (_doSetHomeCoordinate.isValid()
             && terrainAltitude <= kSetHomeTerrainAltMax
             && terrainAltitude >= kSetHomeTerrainAltMin) {
-            _vehicle->sendMavCommand(
-                _vehicle->defaultComponentId(),
-                MAV_CMD_DO_SET_HOME,
-                true, // show error if fails
-                0,
-                0,
-                0,
-                static_cast<float>(qQNaN()),
-                _doSetHomeCoordinate.latitude(),
-                _doSetHomeCoordinate.longitude(),
-                terrainAltitude);
+            // STRATUM KAN-56 (#97): route through the state-tracked sender so the map's
+            // HP icon shows pending until the ack + HOME_POSITION read-back arrive.
+            QGeoCoordinate homeCoord = _doSetHomeCoordinate;
+            homeCoord.setAltitude(terrainAltitude);
+            _vehicle->sendDoSetHome(homeCoord);
         } else if (_doSetHomeCoordinate.isValid()) {
             qCDebug(TerrainQueryCoordinatorLog) << "_doSetHomeTerrainReceived: elevation data out of limits";
         } else {
             qCDebug(TerrainQueryCoordinatorLog) << "_doSetHomeTerrainReceived: cached home coordinate not valid";
         }
-    } else {
-        QGC::showAppMessage(tr("Set Home failed, terrain data not available for selected coordinate"));
+    } else if (_doSetHomeCoordinate.isValid()) {
+        // STRATUM KAN-56 (#97): offline fallback. Terrain data requires a network (or a
+        // warm cache); previously the command was silently dropped, making set-home
+        // impossible in the field. Fall back to the current Home/Recovery Point AMSL
+        // altitude (the RTL descent target the operator already accepted), warn, and
+        // still send. HOME_POSITION/DO_SET_HOME altitudes are AMSL by definition.
+        const QGeoCoordinate currentHome = _vehicle->homePosition();
+        if (currentHome.isValid() && !qIsNaN(currentHome.altitude())) {
+            QGeoCoordinate homeCoord = _doSetHomeCoordinate;
+            homeCoord.setAltitude(currentHome.altitude());
+            QGC::showAppMessage(tr("Terrain data unavailable for set home. Using current home altitude (%1 m AMSL) - verify the recovery point is a safe landing zone.")
+                                    .arg(currentHome.altitude(), 0, 'f', 1));
+            _vehicle->sendDoSetHome(homeCoord);
+        } else {
+            QGC::showAppMessage(tr("Set Home failed, terrain data not available for selected coordinate"));
+        }
     }
 
     _doSetHomeQuery = nullptr;

@@ -147,11 +147,29 @@ public:
     };
     Q_ENUM(CheckList)
 
+    // STRATUM KAN-56 (#97): confirmation state of the Home/Recovery Point. HP is shown
+    // only from the autopilot's HOME_POSITION; an operator DO_SET_HOME stays Pending
+    // until both the COMMAND_ACK (accepted) and the HOME_POSITION read-back arrive.
+    enum HomePositionState {
+        HomePositionNone = 0,   ///< No HOME_POSITION reported by the vehicle yet
+        HomePositionConfirmed,  ///< Displayed HP matches the last HOME_POSITION read-back
+        HomePositionPending,    ///< DO_SET_HOME sent, awaiting ack and/or read-back
+        HomePositionRejected,   ///< DO_SET_HOME rejected or unanswered
+    };
+    Q_ENUM(HomePositionState)
+
     Q_PROPERTY(int                  id                          READ id                                                             CONSTANT)
     Q_PROPERTY(AutoPilotPlugin*     autopilotPlugin             MEMBER _autopilotPlugin                                             CONSTANT)
     Q_PROPERTY(QGeoCoordinate       coordinate                  READ coordinate                                                     NOTIFY coordinateChanged)
     Q_PROPERTY(qint64 positionTimestampMs READ positionTimestampMs NOTIFY positionUpdated)
     Q_PROPERTY(QGeoCoordinate       homePosition                READ homePosition                                                   NOTIFY homePositionChanged)
+    // STRATUM KAN-56 (#97): separate position entities. launchPoint is latched by STRATUM
+    // once per sortie at takeoff detection; homePosition above is the autopilot's RTL
+    // target (HOME_POSITION only); the GCS/operator position lives in QGCPositionManager.
+    // No code path may alias one to another.
+    Q_PROPERTY(QGeoCoordinate       launchPoint                 READ launchPoint                                                    NOTIFY launchPointChanged)
+    Q_PROPERTY(HomePositionState    homePositionState           READ homePositionState                                              NOTIFY homePositionStateChanged)
+    Q_PROPERTY(QGeoCoordinate       pendingHomePosition         READ pendingHomePosition                                            NOTIFY homePositionStateChanged)
     Q_PROPERTY(QGeoCoordinate       armedPosition               READ armedPosition                                                  NOTIFY armedPositionChanged)
     Q_PROPERTY(bool                 armed                       READ armed                      WRITE setArmedShowError             NOTIFY armedChanged)
     Q_PROPERTY(bool                 autoDisarm                  READ autoDisarm                                                     NOTIFY autoDisarmChanged)
@@ -499,6 +517,14 @@ public:
 
     QGeoCoordinate homePosition();
 
+    // STRATUM KAN-56 (#97)
+    QGeoCoordinate launchPoint() const { return _launchPoint; }
+    HomePositionState homePositionState() const { return _homePositionState; }
+    QGeoCoordinate pendingHomePosition() const { return _pendingHomePosition; }
+    /// Sends MAV_CMD_DO_SET_HOME (param1=0, lat/lon/alt AMSL) with pending/confirmed/
+    /// rejected state tracking and a HOME_POSITION read-back request on acceptance.
+    void sendDoSetHome(const QGeoCoordinate& coord);
+
     bool armed              () const{ return _armed; }
     void setArmed           (bool armed, bool showError);
     void setArmedShowError  (bool armed) { setArmed(armed, true); }
@@ -805,6 +831,8 @@ signals:
     void positionUpdated();
     void mavlinkMessageReceived         (const mavlink_message_t& message);
     void homePositionChanged            (const QGeoCoordinate& homePosition);
+    void launchPointChanged             (const QGeoCoordinate& launchPoint);    // STRATUM KAN-56
+    void homePositionStateChanged       ();                                     // STRATUM KAN-56
     void armedPositionChanged();
     void armedChanged                   (bool armed);
     void killSwitchEngagedChanged();
@@ -906,7 +934,6 @@ private slots:
     void _updateMissionItemIndex            ();
     void _updateHeadingToNextWP             ();
     void _updateDistanceHeadingGCS          ();
-    void _updateHomepoint                   ();
     void _updateHobbsMeter                  ();
     void _vehicleParamLoaded                (bool ready);
     void _sendQGCTimeToVehicle              ();
@@ -994,6 +1021,21 @@ private:
     qint64 _positionTimestampMs = 0;
     QGeoCoordinate  _homePosition;
     QGeoCoordinate  _armedPosition;
+
+    // STRATUM KAN-56 (#97): Launch Point latch + Home/Recovery Point state
+    QGeoCoordinate      _launchPoint;                       ///< Latched once per sortie at takeoff detection (AMSL altitude)
+    QGeoCoordinate      _lastOnGroundCoordinate;            ///< Last GLOBAL_POSITION_INT sampled while still on the ground
+    bool                _launchLatchedThisSortie = false;
+    int                 _lastLandedState = -1;              ///< MAV_LANDED_STATE_*, -1 = never seen
+    bool                _landedStateSeen = false;           ///< EXTENDED_SYS_STATE landed_state available -> primary latch path
+    qint64              _lpFallbackAboveSinceMs = 0;        ///< Fallback latch: time relative alt first exceeded the threshold
+    HomePositionState   _homePositionState = HomePositionNone;
+    QGeoCoordinate      _pendingHomePosition;
+
+    void _latchLaunchPoint(const QGeoCoordinate& coord, const char* sourceDesc);
+    void _setHomePositionState(HomePositionState state);
+    void _requestHomePositionReadback();
+    static void _doSetHomeResultHandler(void* resultHandlerData, int compId, const mavlink_command_ack_t& ack, MavCmdResultFailureCode_t failureCode);
 
     qreal           _initialGCSPressure = 0.;
     qreal           _initialGCSTemperature = 0.;

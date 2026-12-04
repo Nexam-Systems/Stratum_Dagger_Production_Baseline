@@ -207,12 +207,72 @@
             "keywords": "goto,go to,guided"
         },
         {
-            "name": "updateHomePosition",
-            "shortDesc": "Automatically update the vehicle return-to-home position from the GCS GPS location.",
+            "name": "launchPointMinAltitude",
+            "shortDesc": "Fallback launch-point latch: relative altitude the vehicle must exceed (while armed, for at least 1 s) when the autopilot does not report a landed state.",
+            "type": "double",
+            "units": "m",
+            "min": 0.5,
+            "max": 50,
+            "default": 2,
+            "label": "Launch point fallback latch altitude",
+            "keywords": "launch point,takeoff,latch"
+        },
+        {
+            "name": "lpHpDivergenceThreshold",
+            "shortDesc": "Horizontal distance between the launch point and the home/recovery point above which the map shows both icons and a divergence warning.",
+            "type": "double",
+            "units": "m",
+            "min": 1,
+            "max": 500,
+            "default": 5,
+            "label": "Launch/recovery divergence threshold",
+            "keywords": "launch point,home,recovery,divergence"
+        },
+        {
+            "name": "opStaleTimeoutSecs",
+            "shortDesc": "Seconds without a live GNSS update after which the operator position is marked stale on the map.",
+            "type": "uint32",
+            "units": "s",
+            "min": 1,
+            "max": 120,
+            "default": 5,
+            "label": "Operator position stale timeout",
+            "keywords": "operator,gcs,stale,gnss"
+        },
+        {
+            "name": "opManualSource",
+            "shortDesc": "Use a manually entered fixed position for the GCS/operator instead of live GNSS.",
             "type": "bool",
             "default": false,
-            "label": "Update return to home position based on device location",
-            "keywords": "home position"
+            "label": "Manual operator position",
+            "keywords": "operator,gcs,manual,surveyed"
+        },
+        {
+            "name": "opManualLatitude",
+            "shortDesc": "Manually entered operator latitude (WGS-84).",
+            "type": "double",
+            "decimalPlaces": 7,
+            "default": 0,
+            "label": "Manual operator latitude",
+            "keywords": "operator,gcs,manual"
+        },
+        {
+            "name": "opManualLongitude",
+            "shortDesc": "Manually entered operator longitude (WGS-84).",
+            "type": "double",
+            "decimalPlaces": 7,
+            "default": 0,
+            "label": "Manual operator longitude",
+            "keywords": "operator,gcs,manual"
+        },
+        {
+            "name": "opManualAltitudeAMSL",
+            "shortDesc": "Manually entered operator altitude (AMSL).",
+            "type": "double",
+            "units": "m",
+            "default": 0,
+            "label": "Manual operator altitude AMSL",
+            "keywords": "operator,gcs,manual,altitude"
         },
         {
             "name": "instrumentQmlFile2",

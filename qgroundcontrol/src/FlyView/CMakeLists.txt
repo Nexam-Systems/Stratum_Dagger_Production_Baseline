@@ -100,6 +100,7 @@ qt_add_qml_module(FlyViewModule
         RoverChecklist.qml
         StandoffController.qml
         StandoffOrbitDialog.qml
+        StratumPositionMarker.qml
         SubChecklist.qml
         TelemetryValuesBar.qml
         TerrainProgress.qml

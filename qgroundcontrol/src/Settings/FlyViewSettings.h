@@ -35,10 +35,18 @@ public:
     DEFINE_SETTINGFACT(keepMapCenteredOnVehicle)
     DEFINE_SETTINGFACT(showSimpleCameraControl)
     DEFINE_SETTINGFACT(showObstacleDistanceOverlay)
-    DEFINE_SETTINGFACT(updateHomePosition)
     DEFINE_SETTINGFACT(instrumentQmlFile2)
     DEFINE_SETTINGFACT(requestControlAllowTakeover)
     DEFINE_SETTINGFACT(requestControlTimeout)
     DEFINE_SETTINGFACT(enableAutomaticMissionPopups)
     DEFINE_SETTINGFACT(lowBatteryRTLVoltage)
+
+    // STRATUM KAN-56 (#97): separate position entities
+    DEFINE_SETTINGFACT(launchPointMinAltitude)
+    DEFINE_SETTINGFACT(lpHpDivergenceThreshold)
+    DEFINE_SETTINGFACT(opStaleTimeoutSecs)
+    DEFINE_SETTINGFACT(opManualSource)
+    DEFINE_SETTINGFACT(opManualLatitude)
+    DEFINE_SETTINGFACT(opManualLongitude)
+    DEFINE_SETTINGFACT(opManualAltitudeAMSL)
 };

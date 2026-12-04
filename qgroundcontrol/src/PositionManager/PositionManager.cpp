@@ -1,15 +1,23 @@
 #include "PositionManager.h"
 #include "AppMessages.h"
+#include "Fact.h"
+#include "FlyViewSettings.h"
 #include "QGCCorePlugin.h"
+#include "SettingsManager.h"
 #include "SimulatedPosition.h"
 // #include "QGCSensors.h"
 #include "QGCLoggingCategory.h"
 
 #include <QtCore/QApplicationStatic>
 #include <QtCore/QPermissions>
+#include <QtCore/QTimer>
 #include <QtPositioning/QNmeaPositionInfoSource>
 
 QGC_LOGGING_CATEGORY(QGCPositionManagerLog, "PositionManager.QGCPositionManager")
+// STRATUM KAN-56 (#97): operator-position part of the sortie record (source and
+// staleness changes). Same category name as the Vehicle-side sortie log so one
+// filter rule enables the full history.
+QGC_LOGGING_CATEGORY(StratumSortieOpLog, "Stratum.Sortie")
 
 Q_APPLICATION_STATIC(QGCPositionManager, _positionManager);
 
@@ -31,11 +39,79 @@ QGCPositionManager *QGCPositionManager::instance()
 
 void QGCPositionManager::init()
 {
+    _initOperatorSource();  // STRATUM KAN-56 (#97)
+
     if (QGC::runningUnitTests()) {
         _simulatedSource = new SimulatedPosition(this);
         _setPositionSource(QGCPositionSource::Simulated);
     } else {
         _checkPermission();
+    }
+}
+
+// STRATUM KAN-56 (#97): wire the GCS/Operator Position source machinery. The OP has two
+// sources - live GNSS and a manually entered fixed position (flyViewSettings.opManual*,
+// persisted per GCS) - and the live source is marked stale when it stops updating for
+// the configured timeout. Source changes are part of the sortie record.
+void QGCPositionManager::_initOperatorSource()
+{
+    FlyViewSettings* flyViewSettings = SettingsManager::instance()->flyViewSettings();
+
+    _staleTimer = new QTimer(this);
+    _staleTimer->setSingleShot(true);
+    connect(_staleTimer, &QTimer::timeout, this, [this]() {
+        if (!_manualSource) {
+            qCInfo(StratumSortieOpLog) << "Operator position stale: no live GNSS update within timeout";
+            _setStale(true);
+        }
+    });
+
+    connect(flyViewSettings->opManualSource(), &Fact::rawValueChanged, this, &QGCPositionManager::_applyOperatorSource);
+    connect(flyViewSettings->opManualLatitude(), &Fact::rawValueChanged, this, &QGCPositionManager::_applyOperatorSource);
+    connect(flyViewSettings->opManualLongitude(), &Fact::rawValueChanged, this, &QGCPositionManager::_applyOperatorSource);
+    connect(flyViewSettings->opManualAltitudeAMSL(), &Fact::rawValueChanged, this, &QGCPositionManager::_applyOperatorSource);
+
+    _applyOperatorSource();
+}
+
+void QGCPositionManager::_applyOperatorSource()
+{
+    FlyViewSettings* flyViewSettings = SettingsManager::instance()->flyViewSettings();
+    const bool manual = flyViewSettings->opManualSource()->rawValue().toBool();
+
+    if (manual != _manualSource) {
+        _manualSource = manual;
+        qCInfo(StratumSortieOpLog) << "Operator position source changed to" << (manual ? "manual (surveyed)" : "live GNSS");
+        emit gcsPositionSourceChanged();
+    }
+
+    if (_manualSource) {
+        const QGeoCoordinate manualCoord(flyViewSettings->opManualLatitude()->rawValue().toDouble(),
+                                         flyViewSettings->opManualLongitude()->rawValue().toDouble(),
+                                         flyViewSettings->opManualAltitudeAMSL()->rawValue().toDouble());
+        // Treat the untouched default (0,0) as "not yet surveyed" rather than null island.
+        const bool manualSet = manualCoord.isValid() &&
+                               !(qFuzzyIsNull(manualCoord.latitude()) && qFuzzyIsNull(manualCoord.longitude()));
+        _staleTimer->stop();
+        _setStale(false);
+        _setGCSHeading(qQNaN());
+        _setGCSPosition(manualSet ? manualCoord : QGeoCoordinate());
+    } else {
+        // Back to live: restore the last live fix (if any) and let the stale timer decide
+        // whether it is still fresh.
+        _setGCSPosition(_lastLivePosition);
+        _setGCSHeading(_lastLiveHeading);
+        if (_lastLivePosition.isValid()) {
+            _staleTimer->start(static_cast<int>(flyViewSettings->opStaleTimeoutSecs()->rawValue().toUInt()) * 1000);
+        }
+    }
+}
+
+void QGCPositionManager::_setStale(bool stale)
+{
+    if (_stale != stale) {
+        _stale = stale;
+        emit gcsPositionStaleChanged();
     }
 }
 
@@ -106,7 +182,10 @@ void QGCPositionManager::_positionUpdated(const QGeoPositionInfo &update)
     _geoPositionInfo = update;
     _gcsPositioningError = QGeoPositionInfoSource::NoError;
 
-    QGeoCoordinate newGCSPosition(_gcsPosition);
+    // STRATUM KAN-56 (#97): live fixes accumulate into _lastLivePosition; they drive the
+    // published OP only while the live source is selected. Every live fix also refreshes
+    // the staleness window.
+    QGeoCoordinate newGCSPosition(_lastLivePosition);
 
     if (update.hasAttribute(QGeoPositionInfo::HorizontalAccuracy)) {
         if ((qAbs(update.coordinate().latitude()) > 0.001) && (qAbs(update.coordinate().longitude()) > 0.001)) {
@@ -128,15 +207,28 @@ void QGCPositionManager::_positionUpdated(const QGeoPositionInfo &update)
 
     _gcsPositionAccuracy = sqrt(pow(_gcsPositionHorizontalAccuracy, 2) + pow(_gcsPositionVerticalAccuracy, 2));
 
-    _setGCSPosition(newGCSPosition);
+    _lastLivePosition = newGCSPosition;
+    if (_lastLivePosition.isValid() && _staleTimer) {
+        _setStale(false);
+        _staleTimer->start(static_cast<int>(SettingsManager::instance()->flyViewSettings()->opStaleTimeoutSecs()->rawValue().toUInt()) * 1000);
+    }
+    if (!_manualSource) {
+        _setGCSPosition(newGCSPosition);
+    }
 
     if (update.hasAttribute(QGeoPositionInfo::DirectionAccuracy)) {
         _gcsDirectionAccuracy = update.attribute(QGeoPositionInfo::DirectionAccuracy);
         if (_gcsDirectionAccuracy <= kMinDirectionAccuracyDegrees) {
-            _setGCSHeading(update.attribute(QGeoPositionInfo::Direction));
+            _lastLiveHeading = update.attribute(QGeoPositionInfo::Direction);
+            if (!_manualSource) {
+                _setGCSHeading(_lastLiveHeading);
+            }
         }
     } else if (_usingPluginSource) {
-        _setGCSHeading(update.attribute(QGeoPositionInfo::Direction));
+        _lastLiveHeading = update.attribute(QGeoPositionInfo::Direction);
+        if (!_manualSource) {
+            _setGCSHeading(_lastLiveHeading);
+        }
     }
 
     emit positionInfoUpdated(update);
@@ -173,9 +265,14 @@ void QGCPositionManager::_setPositionSource(QGCPositionSource source)
         _geoPositionInfo = QGeoPositionInfo();
         emit positionInfoUpdated(_geoPositionInfo);
 
-        _setGCSPosition(QGeoCoordinate());
-
-        _setGCSHeading(qQNaN());
+        // STRATUM KAN-56 (#97): switching live sources invalidates the live fix, but a
+        // manually surveyed operator position stays published.
+        _lastLivePosition = QGeoCoordinate();
+        _lastLiveHeading = qQNaN();
+        if (!_manualSource) {
+            _setGCSPosition(QGeoCoordinate());
+            _setGCSHeading(qQNaN());
+        }
 
         _gcsPositionHorizontalAccuracy = std::numeric_limits<qreal>::infinity();
         emit gcsPositionHorizontalAccuracyChanged(_gcsPositionHorizontalAccuracy);
