@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtCore/QByteArray>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
@@ -43,6 +44,7 @@ private:
     void _tileGiveUp(Viewer3DTileInfo tileData);
     void _tileEmpty(Viewer3DTileInfo tileData);
     void _cleanupReply(Viewer3DTileReply *reply);
+    void _emitProgressThrottled();      // STRATUM KAN-55: rate-limited progress signal
     static QString _tileKey(int mapId, int x, int y, int zoomLevel);
 
     struct MapTileContainer_t
@@ -76,4 +78,5 @@ private:
     int _downloadedTilesCount = 0;
     int _mapId = 0;
     int _zoomLevel = 0;
+    QElapsedTimer _progressEmitTimer;   // STRATUM KAN-55: throttles mapTileDownloaded
 };

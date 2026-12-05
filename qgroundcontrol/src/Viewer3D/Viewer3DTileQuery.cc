@@ -177,11 +177,12 @@ void Viewer3DTileQuery::_tileDone(Viewer3DTileInfo tileData)
         _mapToBeLoaded.currentTileData = tileData.data;
         _mapToBeLoaded.setMapTile();
         _downloadedTilesCount++;
-        emit mapTileDownloaded(100.0f * (static_cast<float>(_downloadedTilesCount) / static_cast<float>(_totalTilesCount)));
+        _emitProgressThrottled();
 
         if (_mapToBeLoaded.tileList.isEmpty()) {
             qCDebug(Viewer3DTileQueryLog) << "All tiles downloaded";
             _downloadedTilesCount = _totalTilesCount;
+            _emitProgressThrottled();   // complete: bypasses the rate limit
             emit loadingMapCompleted();
         }
     }
@@ -197,12 +198,31 @@ void Viewer3DTileQuery::_tileGiveUp(Viewer3DTileInfo tileData)
     const QString key = _tileKey(tileData.mapId, tileData.x, tileData.y, tileData.zoomLevel);
     _mapToBeLoaded.tileList.removeAll(key);
     _downloadedTilesCount++;
-    emit mapTileDownloaded(100.0f * (static_cast<float>(_downloadedTilesCount) / static_cast<float>(_totalTilesCount)));
+    _emitProgressThrottled();
 
     if (_mapToBeLoaded.tileList.isEmpty()) {
         _downloadedTilesCount = _totalTilesCount;
+        _emitProgressThrottled();       // complete: bypasses the rate limit
         emit loadingMapCompleted();
     }
+}
+
+// STRATUM KAN-55: rate-limit the per-tile progress signal. A tile generation is up to
+// ~200 tiles (and a provider serving "no tile" placeholders - e.g. Bing beyond its
+// detail level - restarts generations at decreasing zooms), so unthrottled emission
+// fires hundreds of signal -> QML binding -> scene-graph update cycles in quick bursts.
+// Emit at most ~10 Hz plus always the final 100% value.
+void Viewer3DTileQuery::_emitProgressThrottled()
+{
+    if (_totalTilesCount <= 0) {
+        return;
+    }
+    const bool complete = (_downloadedTilesCount >= _totalTilesCount);
+    if (!complete && _progressEmitTimer.isValid() && _progressEmitTimer.elapsed() < 100) {
+        return;
+    }
+    _progressEmitTimer.restart();
+    emit mapTileDownloaded(100.0f * (static_cast<float>(_downloadedTilesCount) / static_cast<float>(_totalTilesCount)));
 }
 
 void Viewer3DTileQuery::_tileEmpty(Viewer3DTileInfo tileData)
