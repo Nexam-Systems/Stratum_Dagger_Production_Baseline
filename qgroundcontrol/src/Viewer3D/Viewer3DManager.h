@@ -34,6 +34,11 @@ public:
 
     Q_INVOKABLE void setDisplayMode(DisplayMode mode);
 
+    /// STRATUM KAN-55: enter the 3D view, synthesizing a tile-only region when no OSM
+    /// file is loaded so the toggle works out of the box. The region is centered on the
+    /// vehicle reference when available, otherwise on `fallbackCenter` (the 2D map center).
+    Q_INVOKABLE void requestView3D(const QGeoCoordinate &fallbackCenter);
+
 signals:
     void gpsRefChanged();
     void displayModeChanged();
