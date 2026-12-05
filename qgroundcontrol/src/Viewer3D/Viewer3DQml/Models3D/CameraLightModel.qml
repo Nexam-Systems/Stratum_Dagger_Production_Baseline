@@ -38,6 +38,37 @@ Node {
         cameraPerspectiveOne.eulerRotation.z = 0;
     }
 
+    // STRATUM KAN-55: frame a world point (scene units; x = east, y = north, z = up)
+    // from straight above at the given height. Same top-down pose as resetCamera, but
+    // translated over the point - used by the fly view's "find vehicle" button so the
+    // operator can always recover the vehicle after moving the camera away. The camera
+    // rig places cameraPerspectiveTwo inside camNode (rotated +90 about X), so a world
+    // position (wx, wy, wz) maps to rig-local (wx, wz, -wy). Component-wise assignments
+    // (no Qt.vector3d) for the same AOT-lookup reason as resetCamera above.
+    function focusOnPoint(worldEast, worldNorth, worldUp, heightAbove) {
+        camNode.position.x = 0;
+        camNode.position.y = 0;
+        camNode.position.z = 0;
+        camNode.eulerRotation.x = 90;
+        camNode.eulerRotation.y = 0;
+        camNode.eulerRotation.z = 0;
+
+        cameraPerspectiveTwo.eulerRotation.x = 0;
+        cameraPerspectiveTwo.eulerRotation.y = 0;
+        cameraPerspectiveTwo.eulerRotation.z = 0;
+
+        cameraPerspectiveOne.position.x = 0;
+        cameraPerspectiveOne.position.y = 0;
+        cameraPerspectiveOne.position.z = 0;
+        cameraPerspectiveOne.eulerRotation.x = -90;
+        cameraPerspectiveOne.eulerRotation.y = 0;
+        cameraPerspectiveOne.eulerRotation.z = 0;
+
+        cameraPerspectiveTwo.position.x = worldEast;
+        cameraPerspectiveTwo.position.y = worldUp + heightAbove;
+        cameraPerspectiveTwo.position.z = -worldNorth;
+    }
+
     DirectionalLight {
         brightness: lightsBrightness
         eulerRotation.x: 180

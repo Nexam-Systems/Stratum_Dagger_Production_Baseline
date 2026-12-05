@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import QtPositioning
 
 import QGroundControl
 import QGroundControl.Controls
@@ -13,6 +14,37 @@ View3D {
     property real movementSpeed: 1
     property real rotationSpeed: 0.1
     property real zoomSpeed: 0.3
+
+    // STRATUM KAN-55: ENU position of the active vehicle relative to the scene origin,
+    // for the "find vehicle" camera action.
+    Viewer3DGeoCoordinateType {
+        id: vehicleEnu
+
+        gpsRef: _gpsRef
+        coordinate: QGroundControl.multiVehicleManager.activeVehicle
+                        ? QGroundControl.multiVehicleManager.activeVehicle.coordinate
+                        : QtPositioning.coordinate()
+    }
+
+    // STRATUM KAN-55: snap the camera to a top-down view centered on the active vehicle,
+    // ~50 m above it (scene units are decimeters). Called by the fly view's crosshair
+    // button (visible only in 3D mode) so the operator can always recover the vehicle
+    // after flying the camera away.
+    function focusOnVehicle() {
+        var av = QGroundControl.multiVehicleManager.activeVehicle
+        if (!av || !av.coordinate.isValid) {
+            return
+        }
+        var altBias = QGroundControl.settingsManager.viewer3DSettings.altitudeBias.rawValue
+        var relAlt = av.altitudeRelative.value
+        if (isNaN(relAlt)) {
+            relAlt = 0
+        }
+        standAloneScene.focusOnPoint(vehicleEnu.localCoordinate.x * 10,
+                                     vehicleEnu.localCoordinate.y * 10,
+                                     (relAlt + altBias) * 10,
+                                     500)
+    }
 
     function moveCamera(newPose: vector2d, lastPose: vector2d) {
         let _roll = standAloneScene.cameraOneRotation.x * (Math.PI / 180);

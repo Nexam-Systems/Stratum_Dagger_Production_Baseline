@@ -572,6 +572,57 @@ Item {
             }
         }
 
+        // STRATUM KAN-55: "find vehicle" button for the 3D view. Sits directly above the
+        // 2D/3D toggle, visible only while the 3D scene is active (hidden in 2D, where the
+        // map has its own center-on-vehicle behaviour). Snaps the 3D camera to a top-down
+        // view centered on the active vehicle so the operator can always recover it after
+        // flying the camera away. Same control-panel accent styling as the toggle below.
+        Button {
+            id:              viewer3DFocusVehicleButton
+            anchors.left:    flightSurface.left
+            anchors.bottom:  mapDimensionToggle.top
+            anchors.leftMargin: _toolsMargin
+            anchors.bottomMargin: _toolsMargin / 2
+            width:           mapDimensionToggle.width
+            height:          width
+            z:               QGroundControl.zOrderWidgets
+            hoverEnabled:    !ScreenTools.isMobile
+            visible:         mapDimensionToggle.visible && _is3DMode && _activeVehicle
+
+            Accessible.name: qsTr("Center 3D view on vehicle")
+            ToolTip.visible: hovered
+            ToolTip.text:    Accessible.name
+
+            onClicked: {
+                if (viewer3DLoader.item) {
+                    viewer3DLoader.item.focusOnVehicle()
+                }
+            }
+
+            contentItem: Item {
+                QGCColoredImage {
+                    anchors.centerIn:  parent
+                    width:             viewer3DFocusVehicleButton.width * 0.55
+                    height:            width
+                    sourceSize.height: height
+                    fillMode:          Image.PreserveAspectFit
+                    source:            "/InstrumentValueIcons/target.svg"
+                    color:             qgcPal.highContrast ? (viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlightText : qgcPal.buttonText)
+                                                           : mapDimensionToggle._accentText
+                }
+            }
+
+            background: Rectangle {
+                radius:       height / 2
+                color:        qgcPal.highContrast ? (viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlight : qgcPal.button)
+                                  : viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlight
+                                  : viewer3DFocusVehicleButton.hovered ? qgcPal.toolStripHoverColor
+                                  : mapDimensionToggle._accent
+                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
+                border.color: qgcPal.buttonBorder
+            }
+        }
+
         // STRATUM: map click "Set standoff here" -> open the Set Standoff panel
         // pre-filled with the clicked coordinate (same panel as the ribbon button).
         Connections {
