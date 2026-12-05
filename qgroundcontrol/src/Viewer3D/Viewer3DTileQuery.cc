@@ -15,6 +15,14 @@ QGC_LOGGING_CATEGORY(Viewer3DTileQueryLog, "Viewer3d.Viewer3DTileQuery")
 
 static constexpr int kMaxTileCounts = 200;
 static constexpr int kMaxZoomLevel  = 23;
+// STRATUM KAN-55: maximum simultaneous Viewer3DTileReply objects. The loader used to
+// spawn the entire generation (up to kMaxTileCounts replies, each with a cache-worker
+// task and a network request) at once; combined with generation restarts on empty-tile
+// providers this produced thousands of rapid cross-thread connect/emit/delete cycles,
+// which a captured crash dump shows ending in a freed-connection indirect call
+// (CFG fast-fail inside the Qt slot-object trampoline) on Qt 6.10. A small in-flight
+// window removes the storm and is also politer to tile servers.
+static constexpr int kMaxInflightTiles = 6;
 
 Viewer3DTileQuery::Viewer3DTileQuery(QObject *parent)
     : QObject{parent}
@@ -64,14 +72,13 @@ void Viewer3DTileQuery::_loadMapTiles(int zoomLevel, QPoint tileMinIndex, QPoint
         _networkManager->setTransferTimeout(9000);
     }
 
+    // STRATUM KAN-55: queue the generation and dispatch through a bounded in-flight
+    // window instead of creating every reply up front (see kMaxInflightTiles).
+    _queuedTiles.clear();
     for (int x = tileMinIndex.x(); x <= tileMaxIndex.x(); x++) {
         for (int y = tileMinIndex.y(); y <= tileMaxIndex.y(); y++) {
             _mapToBeLoaded.tileList.append(_tileKey(_mapId, x, y, zoomLevel));
-
-            auto *reply = new Viewer3DTileReply(zoomLevel, x, y, _mapId, _mapType, _networkManager, this);
-            connect(reply, &Viewer3DTileReply::tileDone, this, &Viewer3DTileQuery::_tileDone);
-            connect(reply, &Viewer3DTileReply::tileGiveUp, this, &Viewer3DTileQuery::_tileGiveUp);
-            connect(reply, &Viewer3DTileReply::tileEmpty, this, &Viewer3DTileQuery::_tileEmpty);
+            _queuedTiles.append(QPoint(x, y));
         }
     }
 
@@ -79,7 +86,22 @@ void Viewer3DTileQuery::_loadMapTiles(int zoomLevel, QPoint tileMinIndex, QPoint
     _downloadedTilesCount = 0;
     qCDebug(Viewer3DTileQueryLog) << "Requesting" << _totalTilesCount << "tiles at zoom" << zoomLevel
                                   << "x:[" << tileMinIndex.x() << ".." << tileMaxIndex.x() << "]"
-                                  << "y:[" << tileMinIndex.y() << ".." << tileMaxIndex.y() << "]";
+                                  << "y:[" << tileMinIndex.y() << ".." << tileMaxIndex.y() << "]"
+                                  << "max in-flight" << kMaxInflightTiles;
+
+    _startQueuedTiles();
+}
+
+void Viewer3DTileQuery::_startQueuedTiles()
+{
+    while (_inflightCount < kMaxInflightTiles && !_queuedTiles.isEmpty()) {
+        const QPoint tile = _queuedTiles.takeFirst();
+        _inflightCount++;
+        auto *reply = new Viewer3DTileReply(_mapToBeLoaded.zoomLevel, tile.x(), tile.y(), _mapId, _mapType, _networkManager, this);
+        connect(reply, &Viewer3DTileReply::tileDone, this, &Viewer3DTileQuery::_tileDone);
+        connect(reply, &Viewer3DTileReply::tileGiveUp, this, &Viewer3DTileQuery::_tileGiveUp);
+        connect(reply, &Viewer3DTileReply::tileEmpty, this, &Viewer3DTileQuery::_tileEmpty);
+    }
 }
 
 Viewer3DTileQuery::TileStatistics_t Viewer3DTileQuery::_findAndLoadMapTiles(int zoomLevel, const QGeoCoordinate &coordinateMin, const QGeoCoordinate &coordinateMax)
@@ -163,6 +185,7 @@ void Viewer3DTileQuery::_cleanupReply(Viewer3DTileReply *reply)
     disconnect(reply, &Viewer3DTileReply::tileGiveUp, this, &Viewer3DTileQuery::_tileGiveUp);
     disconnect(reply, &Viewer3DTileReply::tileEmpty, this, &Viewer3DTileQuery::_tileEmpty);
     reply->deleteLater();
+    _inflightCount = qMax(0, _inflightCount - 1);   // STRATUM KAN-55: free an in-flight slot
 }
 
 void Viewer3DTileQuery::_tileDone(Viewer3DTileInfo tileData)
@@ -188,6 +211,7 @@ void Viewer3DTileQuery::_tileDone(Viewer3DTileInfo tileData)
     }
 
     _cleanupReply(reply);
+    _startQueuedTiles();    // STRATUM KAN-55: dispatch the next queued tile
 }
 
 void Viewer3DTileQuery::_tileGiveUp(Viewer3DTileInfo tileData)
@@ -205,6 +229,8 @@ void Viewer3DTileQuery::_tileGiveUp(Viewer3DTileInfo tileData)
         _emitProgressThrottled();       // complete: bypasses the rate limit
         emit loadingMapCompleted();
     }
+
+    _startQueuedTiles();    // STRATUM KAN-55: dispatch the next queued tile
 }
 
 // STRATUM KAN-55: rate-limit the per-tile progress signal. A tile generation is up to
@@ -233,6 +259,8 @@ void Viewer3DTileQuery::_tileEmpty(Viewer3DTileInfo tileData)
     if (tileData.zoomLevel > 0 && tileData.zoomLevel == _zoomLevel) {
         _zoomLevel -= 1;
         emit textureGeometryReady(_findAndLoadMapTiles(_zoomLevel, _textureCoordinateMin, _textureCoordinateMax));
+    } else {
+        _startQueuedTiles();    // STRATUM KAN-55: stale-generation reply freed a slot
     }
 }
 
