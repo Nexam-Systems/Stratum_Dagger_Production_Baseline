@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtCore/QByteArray>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
@@ -38,11 +39,13 @@ signals:
 
 private:
     void _loadMapTiles(int zoomLevel, QPoint tileMinIndex, QPoint tileMaxIndex);
+    void _startQueuedTiles();           // STRATUM KAN-55: bounded-concurrency dispatcher
     TileStatistics_t _findAndLoadMapTiles(int zoomLevel, const QGeoCoordinate &coordinateMin, const QGeoCoordinate &coordinateMax);
     void _tileDone(Viewer3DTileInfo tileData);
     void _tileGiveUp(Viewer3DTileInfo tileData);
     void _tileEmpty(Viewer3DTileInfo tileData);
     void _cleanupReply(Viewer3DTileReply *reply);
+    void _emitProgressThrottled();      // STRATUM KAN-55: rate-limited progress signal
     static QString _tileKey(int mapId, int x, int y, int zoomLevel);
 
     struct MapTileContainer_t
@@ -76,4 +79,7 @@ private:
     int _downloadedTilesCount = 0;
     int _mapId = 0;
     int _zoomLevel = 0;
+    QElapsedTimer _progressEmitTimer;   // STRATUM KAN-55: throttles mapTileDownloaded
+    QList<QPoint> _queuedTiles;         // STRATUM KAN-55: tiles not yet dispatched
+    int _inflightCount = 0;             // STRATUM KAN-55: live Viewer3DTileReply objects
 };
