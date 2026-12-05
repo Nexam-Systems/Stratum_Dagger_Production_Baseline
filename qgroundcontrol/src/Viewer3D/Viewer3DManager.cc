@@ -13,10 +13,6 @@
 
 QGC_LOGGING_CATEGORY(Viewer3DManagerLog, "Viewer3d.Viewer3DManager")
 
-// STRATUM KAN-55: half-size of the square map-tile region synthesized around the
-// reference coordinate when the 3D view is entered without an OSM file.
-static constexpr double kStandaloneRegionRadiusM = 2000.0;
-
 Viewer3DManager::Viewer3DManager(QObject *parent)
     : QObject(parent)
     , _mapProvider(new OsmParser(this))
@@ -54,13 +50,16 @@ void Viewer3DManager::requestView3D(const QGeoCoordinate &fallbackCenter)
     if (!_mapProvider->mapLoaded()) {
         // No OSM file loaded: synthesize a tile-only region so the 3D view renders the
         // same map imagery as the 2D map. Center on the vehicle reference when set,
-        // otherwise on the current 2D map center.
+        // otherwise on the current 2D map center. The half-size comes from the
+        // viewer3DSettings.regionRadius setting (larger area = coarser imagery, since
+        // the tile budget is fixed).
         QGeoCoordinate center = _gpsRef.isValid() ? _gpsRef : fallbackCenter;
         if (!center.isValid()) {
             qCDebug(Viewer3DManagerLog) << "requestView3D: no valid reference coordinate available";
             return;
         }
-        _mapProvider->setStandaloneRegion(center, kStandaloneRegionRadiusM);
+        const double radiusM = SettingsManager::instance()->viewer3DSettings()->regionRadius()->rawValue().toDouble();
+        _mapProvider->setStandaloneRegion(center, radiusM);
     }
 
     setDisplayMode(DisplayMode::View3D);

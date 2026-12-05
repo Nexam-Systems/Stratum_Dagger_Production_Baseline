@@ -9,6 +9,7 @@
 #include <QtCore/QByteArray>
 
 #include <cmath>
+#include <limits>
 
 QGC_LOGGING_CATEGORY(Viewer3DTerrainGeometryLog, "Viewer3d.Viewer3DTerrainGeometry")
 
@@ -37,6 +38,17 @@ void Viewer3DTerrainGeometry::updateEarthData()
     vertexData.resize(_vertices.size() * stride);
     float *p = reinterpret_cast<float *>(vertexData.data());
 
+    // STRATUM KAN-55: track the geometry extents while packing vertices. Custom
+    // QQuick3DGeometry must declare its bounds; without them the frustum culler
+    // (frustumCullingEnabled on the scene camera) misjudges visibility and the whole
+    // terrain disappears at certain camera poses until the view moves back.
+    QVector3D boundsMin(std::numeric_limits<float>::max(),
+                        std::numeric_limits<float>::max(),
+                        std::numeric_limits<float>::max());
+    QVector3D boundsMax(std::numeric_limits<float>::lowest(),
+                        std::numeric_limits<float>::lowest(),
+                        std::numeric_limits<float>::lowest());
+
     for (size_t i = 0; i < _vertices.size(); ++i) {
         *p++ = _vertices[i].x();
         *p++ = _vertices[i].y();
@@ -48,12 +60,22 @@ void Viewer3DTerrainGeometry::updateEarthData()
 
         *p++ = _texCoords[i].x();
         *p++ = _texCoords[i].y();
+
+        boundsMin.setX(qMin(boundsMin.x(), _vertices[i].x()));
+        boundsMin.setY(qMin(boundsMin.y(), _vertices[i].y()));
+        boundsMin.setZ(qMin(boundsMin.z(), _vertices[i].z()));
+        boundsMax.setX(qMax(boundsMax.x(), _vertices[i].x()));
+        boundsMax.setY(qMax(boundsMax.y(), _vertices[i].y()));
+        boundsMax.setZ(qMax(boundsMax.z(), _vertices[i].z()));
     }
 
     qCDebug(Viewer3DTerrainGeometryLog) << "Terrain built:" << _vertices.size() << "vertices," << _sectorCount << "sectors," << _stackCount << "stacks";
 
     setVertexData(vertexData);
     setStride(stride);
+    if (!_vertices.empty()) {
+        setBounds(boundsMin, boundsMax);
+    }
 
     setPrimitiveType(QQuick3DGeometry::PrimitiveType::Triangles);
     addAttribute(QQuick3DGeometry::Attribute::PositionSemantic,

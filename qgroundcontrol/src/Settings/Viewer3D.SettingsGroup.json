@@ -57,6 +57,17 @@
             "default": true,
             "label": "Keep 3D scene alive when exiting 3D view",
             "keywords": "3d view,memory,scene,alive"
+        },
+        {
+            "name": "regionRadius",
+            "shortDesc": "Half-size in meters of the square map area rendered by the 3D view when no OSM file is loaded. Larger areas reduce ground-imagery sharpness (the tile budget is fixed).",
+            "type": "double",
+            "units": "m",
+            "min": 500,
+            "max": 20000,
+            "default": 2000,
+            "label": "3D view region radius",
+            "keywords": "3d view,region,radius,area"
         }
     ]
 }
