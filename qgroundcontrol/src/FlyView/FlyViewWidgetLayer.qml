@@ -656,12 +656,10 @@ Item {
                 validator:             DoubleValidator { bottom: 0; top: 360; decimals: 1 }
             }
 
-            QGCButton {
+            Switch {
                 id:                 standoffHoldToggle
                 Layout.columnSpan:  2
-                Layout.alignment:   Qt.AlignLeft
                 text:               qsTr("Auto Engage")
-                checkable:          true
             }
 
             QGCLabel {

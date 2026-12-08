@@ -280,7 +280,8 @@ class StandoffHoldingTest(unittest.TestCase):
         self.assertEqual(self.vehicle.flightMode, "Hold")
         QTest.qWait(1600)
         self.assertEqual(self.vehicle.flightMode, "Engagement")
-        self.assertFalse(self.item.property("active"))
+        self.assertTrue(self.item.property("active"))
+        self.assertTrue(self.holding())
 
     def test_leaving_hold_before_the_timer_cancels_automatic_engagement(self):
         self.mount()

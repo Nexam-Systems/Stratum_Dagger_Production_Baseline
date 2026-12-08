@@ -237,8 +237,7 @@ Item {
         } else {
             vehicle.flightMode = qsTr("Engagement")
         }
-        _resetHold()
-        _standoffActive = false
+        // Keep the committed target, ring and slot on the map. Engagement does not clear them.
     }
 
     // Dagger arrival is the existing holding flag (firmware switched Standoff -> Hold on the slot).
