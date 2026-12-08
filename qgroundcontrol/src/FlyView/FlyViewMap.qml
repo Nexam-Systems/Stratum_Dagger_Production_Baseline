@@ -24,6 +24,7 @@ FlightMap {
     property var    rightPanelWidth
     property real   rightDockInset:             0       // width of the right control panel hovering over the map's right edge
     property var    planMasterController
+    property var    engagementController          // STRATUM: forwarded so a timed standoff hold can engage
     property bool   pipMode:                    false   // true: map is shown in a small pip mode
     property var    toolInsets                          // Insets for the center viewport area
 
@@ -1141,9 +1142,10 @@ FlightMap {
     // STRATUM: standoff command controller. Sends the orbit params + activate commands
     // to the bridge (web UI contract) and owns the on-map standoff display state.
     StandoffController {
-        id:                 standoffController
-        guidedController:   globals.guidedControllerFlyView
-        slotCoordinate:     standoffActiveGeometry.slotCoordinate
+        id:                     standoffController
+        guidedController:       globals.guidedControllerFlyView
+        engagementController:   _root.engagementController
+        slotCoordinate:         standoffActiveGeometry.slotCoordinate
     }
 
     // STRATUM #98: standoff geometry display - target, standoff ring and slot.

@@ -198,7 +198,13 @@ Item {
     property string mode:   c.vehicleMode
 
     property int  req:    0
-    onReqChanged: c.beginStandoff(%(radius)s, %(height)s, 30, %(bearing)s, QtPositioning.coordinate(%(lat)s, %(lon)s))
+    property int  holdFor: -1
+    onReqChanged: {
+        if (holdFor < 0)
+            c.beginStandoff(%(radius)s, %(height)s, 30, %(bearing)s, QtPositioning.coordinate(%(lat)s, %(lon)s))
+        else
+            c.beginStandoff(%(radius)s, %(height)s, 30, %(bearing)s, QtPositioning.coordinate(%(lat)s, %(lon)s), holdFor)
+    }
 
     property int  cancelReq: 0
     onCancelReqChanged: c.cancelStandoff()
@@ -262,6 +268,32 @@ class StandoffHoldingTest(unittest.TestCase):
 
     def holding(self):
         return self.item.property("holding")
+
+    def test_requested_hold_seconds_then_engagement_after_the_slot_is_held(self):
+        self.mount()
+        self.item.setProperty("holdFor", 1)
+        self.accepted_standoff()
+        self.place(SLOT)
+        self.vehicle.flightMode = "Hold"
+        self.settle()
+        self.assertTrue(self.holding())
+        self.assertEqual(self.vehicle.flightMode, "Hold")
+        QTest.qWait(1600)
+        self.assertEqual(self.vehicle.flightMode, "Engagement")
+        self.assertFalse(self.item.property("active"))
+
+    def test_leaving_hold_before_the_timer_cancels_automatic_engagement(self):
+        self.mount()
+        self.item.setProperty("holdFor", 1)
+        self.accepted_standoff()
+        self.place(SLOT)
+        self.vehicle.flightMode = "Hold"
+        self.settle()
+        self.assertTrue(self.holding())
+        self.vehicle.flightMode = "Position"
+        QTest.qWait(1600)
+        self.assertEqual(self.vehicle.flightMode, "Position")
+        self.assertTrue(self.item.property("active"))
 
     def test_the_slot_stays_en_route_while_the_vehicle_is_in_standoff_mode(self):
         self.mount()

@@ -181,6 +181,7 @@ Item {
             id:                     mapControl
             parent:                 flightSurface
             planMasterController:   _planController
+            engagementController:   engagementController
             rightPanelWidth:        ScreenTools.defaultFontPixelHeight * 9
             rightDockInset:         _root._dockWidth
             pipView:                _pipView

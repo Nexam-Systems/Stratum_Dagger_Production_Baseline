@@ -73,6 +73,16 @@ Item {
     property bool   _holdArmed:         false  // seen in Standoff mode since the command was accepted
     property double _inToleranceSinceMs: 0
 
+    // Operator option from the Set Standoff panel. After the vehicle is holding at the slot,
+    // keep that Hold for this many seconds, then command Engagement. Negative means the option is off.
+    property var    engagementController    // same controller the Engage button uses
+    property int    _holdThenEngageSeconds:    -1
+    property bool   _holdThenEngageArmed:      false
+    property bool   _holdThenEngageLatched:    false  // countdown has started; leaving Hold cancels Engagement
+    property double _holdThenEngageSinceMs:    0
+    property bool   _holdCommanded:         false  // Dropper: Hold was commanded on arrival
+    property string _modeWhenHoldRequested: ""
+
     property var    _pending:           null   // request awaiting its ACK
     property double _rejectedAtMs:      0
     property double _abortedAtMs:       0
@@ -86,6 +96,7 @@ Item {
         _resetHold()
         _resetAck()
         clearRejected()
+        _clearHoldThenEngage()
         statusMessage = ""
     }
 
@@ -179,6 +190,100 @@ Item {
         }
     }
 
+    function _isHoldMode() {
+        if (!_activeVehicle) {
+            return false
+        }
+        var pause = _activeVehicle.pauseFlightMode
+        return vehicleMode === "Hold" || (!!pause && vehicleMode === pause)
+    }
+
+    function _clearHoldThenEngage() {
+        _holdThenEngageSeconds = -1
+        _holdThenEngageArmed = false
+        _holdThenEngageLatched = false
+        _holdThenEngageSinceMs = 0
+        _holdCommanded = false
+        _modeWhenHoldRequested = ""
+    }
+
+    function _armHoldThenEngage(seconds) {
+        _clearHoldThenEngage()
+        if (seconds === undefined || seconds === null) {
+            return
+        }
+        var n = Number(seconds)
+        if (isNaN(n) || n < 0) {
+            return
+        }
+        _holdThenEngageSeconds = Math.floor(n)
+        _holdThenEngageArmed = true
+    }
+
+    function _commandEngagement() {
+        var vehicle = _activeVehicle
+        _clearHoldThenEngage()
+        if (!vehicle) {
+            return
+        }
+        // Dropper: stop the bridge orbit so it does not immediately override the mode change.
+        if (!_isDagger) {
+            vehicle.sendCommand(_bridgeComponentId, _cmdStandoffActivate, true,
+                                0, 0, 0, 0, 0, 0, 0)
+        }
+        // Same path as the Engage button: arm the abort destination, then set Engagement.
+        if (engagementController) {
+            engagementController.engage()
+        } else {
+            vehicle.flightMode = qsTr("Engagement")
+        }
+        _resetHold()
+        _standoffActive = false
+    }
+
+    // Dagger arrival is the existing holding flag (firmware switched Standoff -> Hold on the slot).
+    // Dropper has no such mode transition, so arrival is the slot capture tolerance; Hold is
+    // commanded then, and the countdown runs from that moment.
+    function _evaluateHoldThenEngage() {
+        if (!_holdThenEngageArmed || !_standoffActive || !_activeVehicle) {
+            return
+        }
+
+        if (_isDagger) {
+            // Count the operator's seconds from the moment the vehicle is in Hold on the slot.
+            // Do not wait for the map-icon dwell; that would hold longer than requested.
+            if (_holdThenEngageLatched && !_isHoldMode()) {
+                _clearHoldThenEngage()
+                return
+            }
+            if (!_holdArmed || !_isHoldMode() || !_withinTolerance()) {
+                _holdThenEngageSinceMs = 0
+                return
+            }
+        } else if (!_withinTolerance()) {
+            _holdThenEngageSinceMs = 0
+            _holdCommanded = false
+            return
+        } else if (!_holdCommanded) {
+            _modeWhenHoldRequested = vehicleMode
+            _holdCommanded = true
+            if (!_isHoldMode()) {
+                _activeVehicle.flightMode = "Hold"
+            }
+        } else if (!_isHoldMode() && vehicleMode !== _modeWhenHoldRequested && vehicleMode !== "") {
+            _clearHoldThenEngage()
+            return
+        }
+
+        _holdThenEngageLatched = true
+        if (_holdThenEngageSinceMs === 0) {
+            _holdThenEngageSinceMs = _nowMs()
+        }
+        if (_nowMs() - _holdThenEngageSinceMs >= _holdThenEngageSeconds * 1000) {
+            _commandEngagement()
+        }
+    }
+
     // Firmware messages received within the window before `nowMs`, oldest first.
     function _statusTextBefore(nowMs) {
         var out = []
@@ -232,6 +337,7 @@ Item {
         _standoffDirection = p.direction
         _standoffActive    = true
         _resetHold()
+        _armHoldThenEngage(p.holdSeconds)
         clearRejected()
         standoffAccepted()
     }
@@ -239,8 +345,13 @@ Item {
     Timer {
         interval:   500
         repeat:     true
-        running:    root._standoffActive && root._isDagger
-        onTriggered: root._evaluateHold()
+        running:    root._standoffActive && (root._isDagger || root._holdThenEngageArmed)
+        onTriggered: {
+            if (root._isDagger) {
+                root._evaluateHold()
+            }
+            root._evaluateHoldThenEngage()
+        }
     }
 
     Timer {
@@ -296,10 +407,12 @@ Item {
         // Entering Abort while a standoff is active: show what the firmware said.
         function onCoordinateChanged() {
             root._evaluateHold()
+            root._evaluateHoldThenEngage()
         }
 
         function onFlightModeChanged(flightMode) {
             root._evaluateHold()
+            root._evaluateHoldThenEngage()
             if (flightMode === "Abort" && root._standoffActive) {
                 root._abortedAtMs = Date.now()
                 root.statusMessage = root._appendUnique("", root._statusTextBefore(root._abortedAtMs))
@@ -326,7 +439,9 @@ Item {
     // distance check). On a false return NOTHING is mutated.
     // Dagger: the standoff only becomes active (standoffAccepted) after the vehicle's ACK.
     // Dropper: the bridge contract has no per-command ACK handling here, so it is active on send.
-    function beginStandoff(distanceMeters, heightMeters, speed, direction, targetCoordinate) {
+    // holdSeconds: whole seconds to remain in Hold after the vehicle reaches the standoff
+    // point, then Engagement. Omit it, or pass a negative value, to leave this off.
+    function beginStandoff(distanceMeters, heightMeters, speed, direction, targetCoordinate, holdSeconds) {
         if (!_activeVehicle || awaitingAck) {
             return false
         }
@@ -338,7 +453,14 @@ Item {
             return false
         }
 
-        var request = { target: target, distance: distanceMeters, height: heightMeters, speed: speed, direction: direction }
+        var request = {
+            target: target,
+            distance: distanceMeters,
+            height: heightMeters,
+            speed: speed,
+            direction: direction,
+            holdSeconds: (holdSeconds === undefined || holdSeconds === null || isNaN(Number(holdSeconds))) ? -1 : Math.floor(Number(holdSeconds))
+        }
 
         if (_isDagger) {
             // Dagger path: hand PX4 the TARGET point + geometry. guidedModeStandoff
@@ -383,6 +505,7 @@ Item {
         _resetAck()
         clearRejected()
         _resetHold()
+        _clearHoldThenEngage()
         _standoffActive = false
     }
 }
