@@ -60,6 +60,8 @@ Popup {
     // centre. Used for boxes opened from the right control panel, so a touch-screen operator can work
     // at the screen edge. null keeps the default centred placement.
     property var    anchorRect:             null
+    // KAN-59: left-edge commands sit the box just to the right of anchorRect. Default stays left-of-anchor.
+    property bool   openToRight:            false
 
     property real maxContentAvailableWidth:    mainWindow.width - _contentMargin * 6
     property real maxContentAvailableHeight:   mainWindow.height - titleRowLayout.height - _contentMargin * 7
@@ -231,7 +233,10 @@ Popup {
         // Centred by default; beside the anchorRect when one is given (x / y below then apply).
         anchors.centerIn:   root.anchorRect ? undefined : parent
         x:                  root.anchorRect
-                                ? Math.max(_contentMargin * 2, Math.min(root.width - width - _contentMargin * 2, root.anchorRect.x - width - _frameSize * 2))
+                                ? Math.max(_contentMargin * 2, Math.min(root.width - width - _contentMargin * 2,
+                                      root.openToRight
+                                          ? root.anchorRect.x + root.anchorRect.width + _frameSize * 2
+                                          : root.anchorRect.x - width - _frameSize * 2))
                                 : _contentMargin
         y:                  root.anchorRect
                                 ? Math.max(_contentMargin * 2, Math.min(root.height - height - _contentMargin * 2, root.anchorRect.y + root.anchorRect.height / 2 - height / 2))

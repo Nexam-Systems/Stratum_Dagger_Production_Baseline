@@ -13,6 +13,7 @@ Item {
 
     property bool overlayMode: false
     property bool compact: false
+    property bool dockBottom: false
     function stopMotion() { if (clusterLoader.item && clusterLoader.item.stopMotion) clusterLoader.item.stopMotion() }
     onVisibleChanged: if (!visible) stopMotion()
     Component.onDestruction: stopMotion()
@@ -68,6 +69,7 @@ Item {
             FlyViewCameraControls {
                 overlayMode: false      // outer wrapper draws the card
                 compact: root.compact
+                dockBottom: root.dockBottom
                 daggerMode: true        // pull daggerC12* URLs instead of tv/irRtspUrl
             }
         }
