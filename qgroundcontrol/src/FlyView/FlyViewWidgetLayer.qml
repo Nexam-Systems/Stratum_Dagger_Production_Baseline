@@ -11,6 +11,7 @@ import QtQml.Models
 
 import QGroundControl
 import QGroundControl.Controls
+import QGroundControl.FactControls
 import QGroundControl.FlyView
 import QGroundControl.FlightMap
 import QGroundControl.Viewer3D
@@ -42,6 +43,32 @@ Item {
     }
     property var    standoffController              // STRATUM: forwarded to the dropper drop check
     property var    viewer3DScene                   // STRATUM KAN-59: loaded 3D scene, for center-on-vehicle
+    property string standoffAutoEngageWarning: ""
+
+    // Writes the firmware auto-engage parameters. The vehicle, not the GCS, changes mode.
+    FactPanelController { id: _standoffParams }
+
+    function _pushStandoffAutoEngage(enabled, seconds) {
+        standoffAutoEngageWarning = ""
+        if (!enabled) {
+            if (_standoffParams.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
+                _standoffParams.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 0
+            }
+            return
+        }
+        if (!_standoffParams.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
+            standoffAutoEngageWarning = qsTr("STDF_AUTO_ENG_EN is not on this vehicle. Auto engage was not sent.")
+            console.warn(standoffAutoEngageWarning)
+            return
+        }
+        _standoffParams.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 1
+        if (!_standoffParams.parameterExists(-1, "STDF_ENG_TMR")) {
+            standoffAutoEngageWarning = qsTr("STDF_ENG_TMR is not on this vehicle. The hold time was not sent.")
+            console.warn(standoffAutoEngageWarning)
+            return
+        }
+        _standoffParams.getParameterFact(-1, "STDF_ENG_TMR").value = Math.max(0, Math.min(300, seconds))
+    }
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
     property var    _planMasterController:  globals.planMasterControllerFlyView
@@ -730,7 +757,16 @@ Item {
                 showUnits:             true
                 numericValuesOnly:     true
                 inputMethodHints:      Qt.ImhDigitsOnly
-                validator:             IntValidator { bottom: 0 }
+                validator:             IntValidator { bottom: 0; top: 300 }
+            }
+
+            QGCLabel {
+                Layout.columnSpan:   2
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 34
+                visible:             standoffAutoEngageWarning !== ""
+                color:               qgcPal.lightTheme ? qgcPal.colorRed : "#EF5350"
+                wrapMode:            Text.WordWrap
+                text:                standoffAutoEngageWarning
             }
 
             // STRATUM #98: input errors (configured limits, required fields).
@@ -882,12 +918,16 @@ Item {
                         if (isNaN(speed)   || speed <= 0)     { speed    = 0 }
                         if (isNaN(direction))                 { direction = 0 }
                         direction = ((direction % 360) + 360) % 360
-                        // Negative means the post-arrival Hold-then-Engagement option is off.
+                        // Negative means auto-engage is off. The seconds are written to STDF_ENG_TMR;
+                        // the firmware, not the GCS, switches to Engagement.
                         var holdSeconds = -1
                         if (standoffHoldToggle.checked) {
                             holdSeconds = parseInt(standoffHoldSecondsField.text, 10)
                             if (isNaN(holdSeconds) || holdSeconds < 0) {
                                 holdSeconds = 0
+                            }
+                            if (holdSeconds > 300) {
+                                holdSeconds = 300
                             }
                         }
                         var target = QtPositioning.coordinate(parseFloat(standoffLatField.text),
@@ -904,7 +944,9 @@ Item {
                         // When it returns true the command was sent: the panel stays open while the
                         // vehicle's ACK is pending and closes itself on standoffAccepted; a rejection
                         // or timeout keeps the values here for correction.
-                        mapControl.standoffCmdController.beginStandoff(distance, height, speed, direction, target, holdSeconds)
+                        if (mapControl.standoffCmdController.beginStandoff(distance, height, speed, direction, target, holdSeconds)) {
+                            _root._pushStandoffAutoEngage(standoffHoldToggle.checked, holdSeconds < 0 ? 0 : holdSeconds)
+                        }
                     }
                 }
             }

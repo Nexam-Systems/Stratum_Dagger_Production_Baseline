@@ -20,7 +20,7 @@ class StandoffAckWiringTest(unittest.TestCase):
     def test_panel_no_longer_closes_on_send_but_when_the_vehicle_accepts(self):
         button = self.panel.split('text:       qsTr("Hold to Set Standoff")', 1)[1]
         self.assertNotIn("standoffPanel.close()", button)
-        self.assertIn("beginStandoff(distance, height, speed, direction, target)", button)
+        self.assertIn("beginStandoff(distance, height, speed, direction, target, holdSeconds)", button)
         self.assertIn("function onStandoffAccepted() { standoffPanel.close() }", self.panel)
 
     def test_set_standoff_is_disabled_while_waiting_for_the_ack(self):

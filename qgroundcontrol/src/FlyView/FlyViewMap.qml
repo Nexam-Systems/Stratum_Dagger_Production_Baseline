@@ -1702,26 +1702,6 @@ FlightMap {
                         }
                     }
 
-                    QGCButton {
-                        Layout.fillWidth:   true
-                        text:               qsTr("Operator position: use live GNSS")
-                        visible:            _root._opManualSource
-                        onClicked: {
-                            mapClickDropPanel.close()
-                            _flyViewSettings.opManualSource.rawValue = false
-                        }
-                    }
-
-                    QGCButton {
-                        Layout.fillWidth:   true
-                        text:               qsTr("Set Estimator Origin")
-                        visible:            globals.guidedControllerFlyView.showSetEstimatorOrigin
-                        onClicked: {
-                            mapClickDropPanel.close()
-                            globals.guidedControllerFlyView.confirmAction(globals.guidedControllerFlyView.actionSetEstimatorOrigin, mapClickCoord)
-                        }
-                    }
-
                     // STRATUM: opens the Set Standoff panel pre-filled with the clicked
                     // coordinate. Same entry surface as the ribbon's "Set Standoff" button.
                     QGCButton {
@@ -1750,6 +1730,38 @@ FlightMap {
                     }
                 }
             }
+        }
+    }
+
+    // KAN-58: countdown while the firmware station-keeps at the slot before Engagement.
+    // Shown only after the vehicle reaches the slot, and only when auto-engage was set.
+    Rectangle {
+        id:                             autoEngageTimerBar
+        anchors.bottom:                 parent.bottom
+        anchors.bottomMargin:           ScreenTools.defaultFontPixelHeight * 3
+        anchors.horizontalCenter:       parent.horizontalCenter
+        anchors.horizontalCenterOffset: (leftDockInset - rightDockInset) / 2
+        visible:                        standoffController.autoEngageCounting
+        z:                              QGroundControl.zOrderTopMost
+        radius:                         height / 2
+        clip:                           true
+        color:                          Qt.rgba(0, 0, 0, 0.75)
+        border.color:                   "#3DDC97"
+        width:                          Math.min(Math.max(0, _root.width - leftDockInset - rightDockInset) * 0.42, ScreenTools.defaultFontPixelWidth * 28)
+        height:                         ScreenTools.defaultFontPixelHeight * 2.6
+
+        Rectangle {
+            width:  Math.max(0, parent.width * standoffController.autoEngageProgress)
+            height: parent.height
+            color:  "#3DDC97"
+        }
+
+        QGCLabel {
+            anchors.centerIn: parent
+            color:             "white"
+            text:              standoffController.autoEngageSecondsRemaining > 0
+                               ? qsTr("Auto engage %1s").arg(standoffController.autoEngageSecondsRemaining)
+                               : qsTr("Engaging")
         }
     }
 
