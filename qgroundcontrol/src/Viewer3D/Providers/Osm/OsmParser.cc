@@ -69,8 +69,40 @@ void OsmParser::_onOsmParserFinished(bool isValid)
     }
 }
 
+void OsmParser::setStandaloneRegion(const QGeoCoordinate &center, double radiusMeters)
+{
+    if (_mapLoadedFlag && !_standaloneRegion) {
+        // A real OSM file is loaded; it already provides the region (and buildings).
+        return;
+    }
+
+    QGeoCoordinate ref = center;
+    ref.setAltitude(0);
+
+    // South-west / north-east corners of a square region around the reference point.
+    _coordinateMin = ref.atDistanceAndAzimuth(radiusMeters, 180).atDistanceAndAzimuth(radiusMeters, 270);
+    _coordinateMax = ref.atDistanceAndAzimuth(radiusMeters, 0).atDistanceAndAzimuth(radiusMeters, 90);
+    _coordinateMin.setAltitude(0);
+    _coordinateMax.setAltitude(0);
+
+    _standaloneRegion = true;
+    _mapLoadedFlag = true;
+
+    setGpsRef(ref);
+    emit mapChanged();
+    qCDebug(OsmParserLog) << "Standalone tile-only region set around" << ref.latitude() << ref.longitude() << "radius" << radiusMeters << "m";
+}
+
 void OsmParser::parseOsmFile(const QString &filePath)
 {
+    if (filePath.isEmpty() && _standaloneRegion) {
+        // STRATUM KAN-55: no OSM file configured. Keep the synthesized tile-only region
+        // alive; CityMapGeometry re-parses the configured path every time the 3D scene is
+        // instantiated and must not wipe the region out from under the terrain texture.
+        return;
+    }
+
+    _standaloneRegion = false;
     _gpsRefSet = false;
     _mapLoadedFlag = false;
     resetGpsRef();

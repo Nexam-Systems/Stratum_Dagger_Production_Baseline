@@ -1,5 +1,7 @@
 #include "CityMapGeometry.h"
 
+#include <limits>
+
 #include "Fact.h"
 #include "OsmParser.h"
 #include "QGCLoggingCategory.h"
@@ -94,6 +96,27 @@ void CityMapGeometry::_updateViewer()
             addAttribute(QQuick3DGeometry::Attribute::PositionSemantic,
                          0,
                          QQuick3DGeometry::Attribute::F32Type);
+
+            // STRATUM KAN-55: declare geometry bounds; without them Qt Quick 3D's
+            // frustum culler misjudges visibility and the buildings vanish at certain
+            // camera poses (same defect as Viewer3DTerrainGeometry).
+            const float *v = reinterpret_cast<const float *>(_vertexData.constData());
+            const qsizetype floatCount = _vertexData.size() / static_cast<qsizetype>(sizeof(float));
+            QVector3D boundsMin(std::numeric_limits<float>::max(),
+                                std::numeric_limits<float>::max(),
+                                std::numeric_limits<float>::max());
+            QVector3D boundsMax(std::numeric_limits<float>::lowest(),
+                                std::numeric_limits<float>::lowest(),
+                                std::numeric_limits<float>::lowest());
+            for (qsizetype i = 0; i + 2 < floatCount; i += 3) {
+                boundsMin.setX(qMin(boundsMin.x(), v[i]));
+                boundsMin.setY(qMin(boundsMin.y(), v[i + 1]));
+                boundsMin.setZ(qMin(boundsMin.z(), v[i + 2]));
+                boundsMax.setX(qMax(boundsMax.x(), v[i]));
+                boundsMax.setY(qMax(boundsMax.y(), v[i + 1]));
+                boundsMax.setZ(qMax(boundsMax.z(), v[i + 2]));
+            }
+            setBounds(boundsMin, boundsMax);
         }
         update();
     }

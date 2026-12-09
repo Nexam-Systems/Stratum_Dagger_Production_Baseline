@@ -1,4 +1,6 @@
+import QtQuick
 import QtQuick3D
+import QtPositioning
 
 import QGroundControl
 import QGroundControl.Controls
@@ -12,6 +14,37 @@ View3D {
     property real movementSpeed: 1
     property real rotationSpeed: 0.1
     property real zoomSpeed: 0.3
+
+    // STRATUM KAN-55: ENU position of the active vehicle relative to the scene origin,
+    // for the "find vehicle" camera action.
+    Viewer3DGeoCoordinateType {
+        id: vehicleEnu
+
+        gpsRef: _gpsRef
+        coordinate: QGroundControl.multiVehicleManager.activeVehicle
+                        ? QGroundControl.multiVehicleManager.activeVehicle.coordinate
+                        : QtPositioning.coordinate()
+    }
+
+    // STRATUM KAN-55: snap the camera to a top-down view centered on the active vehicle,
+    // ~50 m above it (scene units are decimeters). Called by the fly view's crosshair
+    // button (visible only in 3D mode) so the operator can always recover the vehicle
+    // after flying the camera away.
+    function focusOnVehicle() {
+        var av = QGroundControl.multiVehicleManager.activeVehicle
+        if (!av || !av.coordinate.isValid) {
+            return
+        }
+        var altBias = QGroundControl.settingsManager.viewer3DSettings.altitudeBias.rawValue
+        var relAlt = av.altitudeRelative.value
+        if (isNaN(relAlt)) {
+            relAlt = 0
+        }
+        standAloneScene.focusOnPoint(vehicleEnu.localCoordinate.x * 10,
+                                     vehicleEnu.localCoordinate.y * 10,
+                                     (relAlt + altBias) * 10,
+                                     500)
+    }
 
     function moveCamera(newPose: vector2d, lastPose: vector2d) {
         let _roll = standAloneScene.cameraOneRotation.x * (Math.PI / 180);
@@ -38,10 +71,10 @@ View3D {
     }
 
     function rotateCamera(newPose: vector2d, lastPose: vector2d) {
-        let rotation_vec = Qt.vector2d(newPose.y - lastPose.y, newPose.x - lastPose.x);
-
-        let dx_l = rotation_vec.x * rotationSpeed;
-        let dy_l = rotation_vec.y * rotationSpeed;
+        // STRATUM KAN-55: component math instead of Qt.vector2d(); see resetCamera in
+        // CameraLightModel.qml for the AOT Qt-singleton lookup failure this avoids.
+        let dx_l = (newPose.y - lastPose.y) * rotationSpeed;
+        let dy_l = (newPose.x - lastPose.x) * rotationSpeed;
 
         standAloneScene.cameraOneRotation.x += dx_l;
         standAloneScene.cameraOneRotation.y += dy_l;
@@ -65,8 +98,10 @@ View3D {
     camera: standAloneScene.cameraOne
 
     environment: SceneEnvironment {
+        // STRATUM KAN-55: Medium MSAA - High MSAA plus the rest of the scene overloaded
+        // end-of-life GPU drivers (GeForce 920M class); the GCS GPU is not guaranteed.
         antialiasingMode: SceneEnvironment.MSAA
-        antialiasingQuality: SceneEnvironment.High
+        antialiasingQuality: SceneEnvironment.Medium
         backgroundMode: SceneEnvironment.Color
         clearColor: _skyColor
 
@@ -235,7 +270,7 @@ View3D {
 
         onActiveChanged: {
             if (active) { // When mouse is pressed
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
                 _isMoving = true;
             } else { // When mouse is released
                 _isMoving = false;
@@ -244,7 +279,7 @@ View3D {
         onCentroidChanged: {
             if (_isMoving) {
                 moveCamera(centroid.position, _lastPose);
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
             }
         }
     }
@@ -262,7 +297,7 @@ View3D {
 
         onActiveChanged: {
             if (active) { // When mouse is pressed
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
                 _isRotating = true;
             } else {// When mouse is released
                 _isRotating = false;
@@ -271,7 +306,7 @@ View3D {
         onCentroidChanged: {
             if (_isRotating) {
                 rotateCamera(centroid.position, _lastPose);
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
             }
         }
     }
@@ -287,7 +322,7 @@ View3D {
 
         onActiveChanged: {
             if (active) {
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
                 _lastZoomValue = 0;
                 _isRotating = true;
             } else {
@@ -302,7 +337,7 @@ View3D {
         onCentroidChanged: {
             if (_isRotating) {
                 rotateCamera(centroid.position, _lastPose);
-                _lastPose = Qt.point(centroid.position.x, centroid.position.y);
+                _lastPose = centroid.position;
             }
         }
     }

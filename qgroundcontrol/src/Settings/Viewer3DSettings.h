@@ -25,4 +25,5 @@ public:
     DEFINE_SETTINGFACT(buildingLevelHeight)
     DEFINE_SETTINGFACT(altitudeBias)
     DEFINE_SETTINGFACT(keepSceneAlive)
+    DEFINE_SETTINGFACT(regionRadius)    // STRATUM KAN-55: no-OSM tile-region half-size
 };

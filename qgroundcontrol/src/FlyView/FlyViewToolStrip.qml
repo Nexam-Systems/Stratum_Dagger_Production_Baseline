@@ -24,7 +24,8 @@ ToolStrip {
 
     // STRATUM: state-accent mapping. SINGLE SOURCE OF TRUTH - kept in lock-step with
     // the identical mapping in FlightMap/MapItems/VehicleMapItem.qml (vehicle icon
-    // tint) and Toolbar/FlyViewToolBar.qml (ribbon). Abort -> amber, any engagement
+    // tint), Toolbar/FlyViewToolBar.qml (ribbon) and FlyView/FlyView.qml (2D/3D map
+    // toggle). Abort -> amber, any engagement
     // mode -> red, flying / takeoff / hold / standoff -> green, on the ground -> blue,
     // no vehicle -> olive branding. White content on the saturated state colours, dark on olive.
     //

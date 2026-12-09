@@ -486,19 +486,140 @@ Item {
             visible:      _is3DMode
         }
 
+        // STRATUM KAN-55: instantiate the 3D scene as a module type (via the
+        // QGroundControl.Viewer3D import) rather than by raw qrc URL. URL loading
+        // bypassed the module's type registration and broke the AOT-compiled Qt
+        // lookups inside the Viewer3D documents at runtime ("Qt was a singleton at
+        // compile time, but is not a singleton anymore").
+        Component {
+            id: viewer3DSceneComponent
+            Viewer3DModel { }
+        }
+
         Connections {
             target: QGCViewer3DManager
             function onDisplayModeChanged() {
                 if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D) {
                     if (!viewer3DLoader.item) {
-                        viewer3DLoader.setSource(
-                            "qrc:/qml/QGroundControl/Viewer3D/Models3D/Viewer3DModel.qml",
-                            { missionController: Qt.binding(() => _missionController) }
-                        )
+                        viewer3DLoader.sourceComponent = viewer3DSceneComponent
                     }
                 } else if (!_keepSceneAlive) {
-                    viewer3DLoader.source = ""
+                    viewer3DLoader.sourceComponent = undefined
                 }
+            }
+        }
+
+        // STRATUM KAN-55: round 2D/3D map toggle in the bottom-left corner of the map
+        // (that corner is clear of all overlays). Flips the flight view between the 2D
+        // map and the Viewer3D perspective scene, where the vehicle is rendered at its
+        // actual altitude above the map-tile ground plane. Rendered exactly like the
+        // right control-panel command buttons (ToolStripHoverButton accent path): solid
+        // state-accent fill, hover highlight, pressed highlight - using the same
+        // state-accent mapping as FlyViewToolStrip.qml.
+        Button {
+            id:              mapDimensionToggle
+            anchors.left:    flightSurface.left
+            anchors.bottom:  flightSurface.bottom
+            anchors.margins: _toolsMargin
+            width:           ScreenTools.defaultFontPixelHeight * 2.5
+            height:          width
+            z:               QGroundControl.zOrderWidgets
+            hoverEnabled:    !ScreenTools.isMobile
+            visible:         QGroundControl.settingsManager.viewer3DSettings.enabled.rawValue &&
+                             !QGroundControl.videoManager.fullScreen &&
+                             (_mainWindowIsMap || _is3DMode)
+
+            readonly property color _accent:     !_activeVehicle ? (qgcPal.lightTheme ? qgcPal.colorGrey : "#6B7280") :
+                                                     _activeVehicle.flightMode === qsTr("Abort") ? (qgcPal.lightTheme ? qgcPal.colorOrange : "#F59E0B") :
+                                                     (_activeVehicle.flightMode === qsTr("Engagement") ||
+                                                      _activeVehicle.flightMode === qsTr("Vision Engagement") ||
+                                                      _activeVehicle.flightMode === qsTr("PN Engagement")) ? (qgcPal.lightTheme ? qgcPal.colorRed : "#DC2626") :
+                                                         (_activeVehicle.flightMode === qsTr("Standoff") ||
+                                                          _activeVehicle.flightMode === qsTr("Takeoff") ||
+                                                          _activeVehicle.flightMode === _activeVehicle.pauseFlightMode ||
+                                                          _activeVehicle.flying) ? (qgcPal.lightTheme ? qgcPal.colorGreen : "#22C55E") : (qgcPal.lightTheme ? qgcPal.colorBlue : "#1E88E5")
+            readonly property color _accentText: _activeVehicle || qgcPal.lightTheme ? "#FFFFFF" : "#1A1A1A"
+
+            Accessible.name: _is3DMode ? qsTr("Switch map to 2D") : qsTr("Switch map to 3D")
+            ToolTip.visible: hovered
+            ToolTip.text:    Accessible.name
+
+            onClicked: {
+                if (_is3DMode) {
+                    QGCViewer3DManager.setDisplayMode(QGCViewer3DManager.Map)
+                } else {
+                    QGCViewer3DManager.requestView3D(mapControl.center)
+                }
+            }
+
+            contentItem: QGCLabel {
+                text:                _is3DMode ? qsTr("2D") : qsTr("3D")
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment:   Text.AlignVCenter
+                font.bold:           true
+                color:               qgcPal.highContrast ? (mapDimensionToggle.pressed ? qgcPal.buttonHighlightText : qgcPal.buttonText)
+                                                         : mapDimensionToggle._accentText
+            }
+
+            background: Rectangle {
+                radius:       height / 2
+                color:        qgcPal.highContrast ? (mapDimensionToggle.pressed ? qgcPal.buttonHighlight : qgcPal.button)
+                                  : mapDimensionToggle.pressed ? qgcPal.buttonHighlight
+                                  : mapDimensionToggle.hovered ? qgcPal.toolStripHoverColor
+                                  : mapDimensionToggle._accent
+                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
+                border.color: qgcPal.buttonBorder
+            }
+        }
+
+        // STRATUM KAN-55: "find vehicle" button for the 3D view. Sits directly above the
+        // 2D/3D toggle, visible only while the 3D scene is active (hidden in 2D, where the
+        // map has its own center-on-vehicle behaviour). Snaps the 3D camera to a top-down
+        // view centered on the active vehicle so the operator can always recover it after
+        // flying the camera away. Same control-panel accent styling as the toggle below.
+        Button {
+            id:              viewer3DFocusVehicleButton
+            anchors.left:    flightSurface.left
+            anchors.bottom:  mapDimensionToggle.top
+            anchors.leftMargin: _toolsMargin
+            anchors.bottomMargin: _toolsMargin / 2
+            width:           mapDimensionToggle.width
+            height:          width
+            z:               QGroundControl.zOrderWidgets
+            hoverEnabled:    !ScreenTools.isMobile
+            visible:         mapDimensionToggle.visible && _is3DMode && _activeVehicle
+
+            Accessible.name: qsTr("Center 3D view on vehicle")
+            ToolTip.visible: hovered
+            ToolTip.text:    Accessible.name
+
+            onClicked: {
+                if (viewer3DLoader.item) {
+                    viewer3DLoader.item.focusOnVehicle()
+                }
+            }
+
+            contentItem: Item {
+                QGCColoredImage {
+                    anchors.centerIn:  parent
+                    width:             viewer3DFocusVehicleButton.width * 0.55
+                    height:            width
+                    sourceSize.height: height
+                    fillMode:          Image.PreserveAspectFit
+                    source:            "/InstrumentValueIcons/target.svg"
+                    color:             qgcPal.highContrast ? (viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlightText : qgcPal.buttonText)
+                                                           : mapDimensionToggle._accentText
+                }
+            }
+
+            background: Rectangle {
+                radius:       height / 2
+                color:        qgcPal.highContrast ? (viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlight : qgcPal.button)
+                                  : viewer3DFocusVehicleButton.pressed ? qgcPal.buttonHighlight
+                                  : viewer3DFocusVehicleButton.hovered ? qgcPal.toolStripHoverColor
+                                  : mapDimensionToggle._accent
+                border.width: qgcPal.highContrast ? 2 : (qgcPal.lightTheme ? 1 : 0)
+                border.color: qgcPal.buttonBorder
             }
         }
 

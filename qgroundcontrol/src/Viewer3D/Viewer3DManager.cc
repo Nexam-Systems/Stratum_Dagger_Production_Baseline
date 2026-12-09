@@ -41,6 +41,30 @@ void Viewer3DManager::setDisplayMode(DisplayMode mode)
     emit displayModeChanged();
 }
 
+void Viewer3DManager::requestView3D(const QGeoCoordinate &fallbackCenter)
+{
+    if (!SettingsManager::instance()->viewer3DSettings()->enabled()->rawValue().toBool()) {
+        return;
+    }
+
+    if (!_mapProvider->mapLoaded()) {
+        // No OSM file loaded: synthesize a tile-only region so the 3D view renders the
+        // same map imagery as the 2D map. Center on the vehicle reference when set,
+        // otherwise on the current 2D map center. The half-size comes from the
+        // viewer3DSettings.regionRadius setting (larger area = coarser imagery, since
+        // the tile budget is fixed).
+        QGeoCoordinate center = _gpsRef.isValid() ? _gpsRef : fallbackCenter;
+        if (!center.isValid()) {
+            qCDebug(Viewer3DManagerLog) << "requestView3D: no valid reference coordinate available";
+            return;
+        }
+        const double radiusM = SettingsManager::instance()->viewer3DSettings()->regionRadius()->rawValue().toDouble();
+        _mapProvider->setStandaloneRegion(center, radiusM);
+    }
+
+    setDisplayMode(DisplayMode::View3D);
+}
+
 void Viewer3DManager::_onActiveVehicleChanged(Vehicle *vehicle)
 {
     if (_activeVehicle) {
