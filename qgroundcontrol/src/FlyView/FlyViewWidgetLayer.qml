@@ -41,6 +41,7 @@ Item {
             toolStrip.cancelHolds()
     }
     property var    standoffController              // STRATUM: forwarded to the dropper drop check
+    property var    viewer3DScene                   // STRATUM KAN-59: loaded 3D scene, for center-on-vehicle
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
     property var    _planMasterController:  globals.planMasterControllerFlyView
@@ -382,6 +383,22 @@ Item {
         onStandoffRequested: _root.toggleStandoff()
         onAopRequested: _root.startAOP()
         onFetchRequested: _root.fetchCameraTarget()
+        showMapDimension:    QGroundControl.settingsManager.viewer3DSettings.enabled.rawValue &&
+                             !!mapControl && !!mapControl.pipState &&
+                             (mapControl.pipState.state === mapControl.pipState.fullState ||
+                              QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D)
+        mapIs3D:             QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D
+        onMapDimensionToggled: {
+            if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D) {
+                QGCViewer3DManager.setDisplayMode(QGCViewer3DManager.Map)
+            } else if (mapControl) {
+                QGCViewer3DManager.requestView3D(mapControl.center)
+            }
+        }
+        onCenterVehicleRequested: {
+            if (viewer3DScene && viewer3DScene.focusOnVehicle)
+                viewer3DScene.focusOnVehicle()
+        }
     }
 
     RightMissionPanel {

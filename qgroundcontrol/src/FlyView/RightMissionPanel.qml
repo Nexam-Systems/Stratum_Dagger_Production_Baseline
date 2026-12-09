@@ -54,7 +54,12 @@ Rectangle {
     required property var vehicle
 
     signal aopRequested
+    signal centerVehicleRequested
     signal fetchRequested
+    signal mapDimensionToggled
+    // KAN-59: 2D/3D toggle and center-vehicle sit under Manual on the left edge.
+    property bool showMapDimension: false
+    property bool mapIs3D: false
     signal standoffRequested
     signal takeoffRequested
     signal viewSelected
@@ -306,6 +311,34 @@ Rectangle {
                     onCommitted: {
                         if (enabled)
                             root.commandFlightMode(qsTr("Position"), qsTr("Manual"));
+                    }
+                }
+
+                CommandButton {
+                    visible: root.showsLeading && root.showMapDimension
+                    iconSource: ""
+                    objectName: root.showsLeading ? "missionMapDimension" : ""
+                    visualRole: "navigation"
+                    text: root.mapIs3D ? qsTr("2D") : qsTr("3D")
+                    shortText: text
+                    onClicked: {
+                        root.cancelHolds();
+                        actionPopup.close();
+                        root.mapDimensionToggled();
+                    }
+                }
+
+                CommandButton {
+                    visible: root.showsLeading && root.showMapDimension && root.mapIs3D && !!root.vehicle
+                    iconSource: "/InstrumentValueIcons/target.svg"
+                    objectName: root.showsLeading ? "missionCenterVehicle" : ""
+                    visualRole: "navigation"
+                    text: qsTr("Center")
+                    shortText: qsTr("Center")
+                    onClicked: {
+                        root.cancelHolds();
+                        actionPopup.close();
+                        root.centerVehicleRequested();
                     }
                 }
 
