@@ -656,6 +656,28 @@ Item {
                 validator:             DoubleValidator { bottom: 0; top: 360; decimals: 1 }
             }
 
+            Switch {
+                id:                 standoffHoldToggle
+                Layout.columnSpan:  2
+                text:               qsTr("Auto Engage")
+            }
+
+            QGCLabel {
+                text:    qsTr("Seconds to hold")
+                enabled: standoffHoldToggle.checked
+            }
+            QGCTextField {
+                id:                    standoffHoldSecondsField
+                Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 16
+                enabled:               standoffHoldToggle.checked
+                text:                  "0"
+                unitsLabel:            qsTr("s")
+                showUnits:             true
+                numericValuesOnly:     true
+                inputMethodHints:      Qt.ImhDigitsOnly
+                validator:             IntValidator { bottom: 0 }
+            }
+
             // STRATUM #98: input errors (configured limits, required fields).
             QGCLabel {
                 Layout.columnSpan:   2
@@ -805,6 +827,14 @@ Item {
                         if (isNaN(speed)   || speed <= 0)     { speed    = 0 }
                         if (isNaN(direction))                 { direction = 0 }
                         direction = ((direction % 360) + 360) % 360
+                        // Negative means the post-arrival Hold-then-Engagement option is off.
+                        var holdSeconds = -1
+                        if (standoffHoldToggle.checked) {
+                            holdSeconds = parseInt(standoffHoldSecondsField.text, 10)
+                            if (isNaN(holdSeconds) || holdSeconds < 0) {
+                                holdSeconds = 0
+                            }
+                        }
                         var target = QtPositioning.coordinate(parseFloat(standoffLatField.text),
                                                               parseFloat(standoffLonField.text))
                         // AOP enforcement: reject a target outside the defined AOP boundary.
@@ -819,7 +849,7 @@ Item {
                         // When it returns true the command was sent: the panel stays open while the
                         // vehicle's ACK is pending and closes itself on standoffAccepted; a rejection
                         // or timeout keeps the values here for correction.
-                        mapControl.standoffCmdController.beginStandoff(distance, height, speed, direction, target)
+                        mapControl.standoffCmdController.beginStandoff(distance, height, speed, direction, target, holdSeconds)
                     }
                 }
             }
