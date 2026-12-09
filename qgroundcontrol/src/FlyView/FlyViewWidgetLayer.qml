@@ -436,10 +436,8 @@ Item {
         onStandoffRequested: _root.toggleStandoff()
         onAopRequested: _root.startAOP()
         onFetchRequested: _root.fetchCameraTarget()
-        showMapDimension:    QGroundControl.settingsManager.viewer3DSettings.enabled.rawValue &&
-                             !!mapControl && !!mapControl.pipState &&
-                             (mapControl.pipState.state === mapControl.pipState.fullState ||
-                              QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D)
+        // STRATUM: 2D/3D is not offered yet. Keep the buttons hidden even if the setting is on.
+        showMapDimension:    false
         mapIs3D:             QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D
         onMapDimensionToggled: {
             if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D) {
