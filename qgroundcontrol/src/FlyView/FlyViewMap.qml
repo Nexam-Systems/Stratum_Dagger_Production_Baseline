@@ -544,29 +544,38 @@ FlightMap {
     readonly property real _gcsTrailThresholdM: 2.0
     readonly property int  _gcsTrailMax:        5000
 
-    // STRATUM: effective heading for the operator marker chevron. Most consumer
-    // NMEA receivers only emit a track-angle (RMC) while moving, so gcsHeading is
-    // NaN when the operator is stationary. Fall back to the last trail-segment
-    // azimuth so the chevron still points along the direction the operator is
-    // walking. When even that is unavailable (no trail yet), point at the active
-    // vehicle so the chevron still gives useful spatial context. If nothing is
-    // known, default to north (0).
-    property real _gcsEffectiveHeading: {
-        if (!isNaN(_gcsHeading)) return _gcsHeading
-        if (_gcsTrail.length >= 2) {
-            var a = _gcsTrail[_gcsTrail.length - 2]
-            var b = _gcsTrail[_gcsTrail.length - 1]
-            if (a && b && a.isValid && b.isValid && a.distanceTo(b) > 0.5) {
-                return a.azimuthTo(b)
-            }
+    // STRATUM KAN-56 (#97): separate position entities - Launch Point (latched by the
+    // vehicle model at takeoff), Home/Recovery Point (HOME_POSITION only, with
+    // pending/rejected states) and GCS/Operator Position (live GNSS or manual).
+    readonly property var  _launchPoint:    _activeVehicle ? _activeVehicle.launchPoint : QtPositioning.coordinate()
+    readonly property bool _hpPending:      _activeVehicle ? _activeVehicle.homePositionState === Vehicle.HomePositionPending : false
+    readonly property bool _hpRejected:     _activeVehicle ? _activeVehicle.homePositionState === Vehicle.HomePositionRejected : false
+    // While a set-home is pending, the H icon sits at the requested point (dashed+spinner).
+    readonly property var  _hpDisplayCoord: (_hpPending && _activeVehicle && _activeVehicle.pendingHomePosition.isValid)
+                                                ? _activeVehicle.pendingHomePosition
+                                                : (_activeVehicle ? _activeVehicle.homePosition : QtPositioning.coordinate())
+    readonly property real _lpHpThresholdM: _flyViewSettings.lpHpDivergenceThreshold.rawValue
+    readonly property bool _lpValid:        _launchPoint && _launchPoint.isValid
+    readonly property bool _hpValid:        _hpDisplayCoord && _hpDisplayCoord.isValid
+    // LP ~= HP: render a single H circle with a small L badge instead of stacked icons.
+    readonly property bool _lpHpMerged:     _lpValid && _hpValid && _launchPoint.distanceTo(_hpDisplayCoord) <= _lpHpThresholdM
+    readonly property bool _lpHpDiverged:   _lpValid && _hpValid && _launchPoint.distanceTo(_hpDisplayCoord) > _lpHpThresholdM
+    readonly property bool _opManualSource: QGroundControl.qgcPositionManger.gcsPositionManualSource
+    readonly property bool _opStale:        QGroundControl.qgcPositionManger.gcsPositionStale && !_opManualSource
+    property var _gcsLastUpdate: null
+
+    function _fmtCoordLines(prefix, coord) {
+        if (!coord || !coord.isValid) {
+            return [prefix]
         }
-        if (_gcsPosition && _gcsPosition.isValid &&
-            _activeVehicleCoordinate && _activeVehicleCoordinate.isValid) {
-            return _gcsPosition.azimuthTo(_activeVehicleCoordinate)
+        var lines = [prefix,
+                     qsTr("Lat: %1").arg(coord.latitude.toFixed(7)),
+                     qsTr("Lon: %1").arg(coord.longitude.toFixed(7))]
+        if (!isNaN(coord.altitude)) {
+            lines.push(qsTr("Alt AMSL: %1 m").arg(coord.altitude.toFixed(1)))
         }
-        return 0
+        return lines
     }
-    property bool _gcsHeadingIsFallback: isNaN(_gcsHeading)
 
     // STRATUM: seed the trail with the current position on load so the operator
     // marker appears immediately when the NMEA source produced a fix before the
@@ -587,6 +596,7 @@ FlightMap {
         target: QGroundControl.qgcPositionManger
         function onGcsPositionChanged(gcsPosition) {
             _root._gcsPosition = gcsPosition
+            _root._gcsLastUpdate = new Date()   // STRATUM KAN-56: info-card freshness
             if (!gcsPosition.isValid) {
                 return
             }
@@ -629,11 +639,10 @@ FlightMap {
         path:       visible ? [_root._gcsPosition, _root._activeVehicleCoordinate] : []
     }
 
-    // STRATUM operator marker: concentric accent-cyan rings + heading wedge + "OP"
-    // label. Layered above the base FlightMap GCS logo so it reads clearly in
-    // daylight. When QGCPositionManager provides a valid direction (gcsHeading is
-    // not NaN, i.e. the GPS source reports movement bearing) the wedge points along
-    // that heading, matching the vehicle icon's heading behaviour.
+    // STRATUM KAN-56 (#97): GCS/Operator Position marker - square with 'G' glyph
+    // (purple). Solid outline = live GNSS, dashed outline = manual fixed entry,
+    // grey with '!' badge = live source stale. The heading chevron was retired with
+    // the ring marker; the operator trail and bearing line keep motion context.
     MapQuickItem {
         id:             gcsMarker
         coordinate:     _root._gcsPosition
@@ -642,77 +651,22 @@ FlightMap {
         anchorPoint.y:  sourceItem.height / 2
         z:              QGroundControl.zOrderVehicles
 
-        sourceItem: Item {
-            width:  ScreenTools.defaultFontPixelHeight * 2.6
-            height: ScreenTools.defaultFontPixelHeight * 2.6
-
-            Rectangle {
-                anchors.centerIn: parent
-                width:            parent.width  * 0.85
-                height:           parent.height * 0.85
-                radius:           width / 2
-                color:            "#3348D6FF"
-                border.color:     "#48D6FF"
-                border.width:     2
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width:            parent.width  * 0.42
-                height:           parent.height * 0.42
-                radius:           width / 2
-                color:            "#48D6FF"
-                border.color:     "#001622"
-                border.width:     1
-            }
-
-            // Rotating heading chevron rendered on top of the rings. Rotation uses
-            // _gcsEffectiveHeading so it still points along the operator's motion
-            // when the receiver only emits position (no track angle). Fallback
-            // headings are dimmed so a stale/inferred direction reads differently
-            // from a live GPS heading.
-            Item {
-                id:                 gcsHeadingWedge
-                anchors.fill:       parent
-                rotation:           _root._gcsEffectiveHeading
-                opacity:            _root._gcsHeadingIsFallback ? 0.55 : 1.0
-                Behavior on rotation { RotationAnimation { duration: 150; direction: RotationAnimation.Shortest } }
-
-                Canvas {
-                    id:             gcsHeadingCanvas
-                    anchors.fill:   parent
-                    onPaint: {
-                        var ctx = getContext("2d")
-                        ctx.reset()
-                        var cx    = width / 2
-                        var tip   = -height * 0.08
-                        var baseY = height * 0.32
-                        var half  = width * 0.18
-                        ctx.beginPath()
-                        ctx.moveTo(cx,        tip)
-                        ctx.lineTo(cx - half, baseY)
-                        ctx.lineTo(cx + half, baseY)
-                        ctx.closePath()
-                        ctx.fillStyle   = "#48D6FF"
-                        ctx.strokeStyle = "#001622"
-                        ctx.lineWidth   = 1.5
-                        ctx.fill()
-                        ctx.stroke()
-                    }
-                    onWidthChanged:  requestPaint()
-                    onHeightChanged: requestPaint()
+        sourceItem: StratumPositionMarker {
+            shape:          "square"
+            glyph:          qsTr("G")
+            markerColor:    "#A855F7"
+            outlineDashed:  _root._opManualSource
+            dimmed:         _root._opStale
+            badgeText:      _root._opStale ? "!" : ""
+            infoLines: {
+                var lines = _root._fmtCoordLines(qsTr("GCS / Operator"), _root._gcsPosition)
+                lines.push(qsTr("Source: %1").arg(_root._opManualSource ? qsTr("manual (fixed)") : qsTr("live GNSS")))
+                if (_root._opStale) {
+                    lines.push(qsTr("STALE - no GNSS update"))
+                } else if (_root._gcsLastUpdate && !_root._opManualSource) {
+                    lines.push(qsTr("Updated: %1").arg(Qt.formatTime(_root._gcsLastUpdate, "hh:mm:ss")))
                 }
-            }
-
-            QGCLabel {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top:              parent.bottom
-                anchors.topMargin:        1
-                text:                     qsTr("OP")
-                font.pointSize:           ScreenTools.smallFontPointSize
-                font.bold:                true
-                color:                    "#48D6FF"
-                style:                    Text.Outline
-                styleColor:               "#000000"
+                return lines
             }
         }
     }
@@ -765,6 +719,116 @@ FlightMap {
                     color:          "#F1F4F7"
                     font.pointSize: ScreenTools.smallFontPointSize
                 }
+            }
+        }
+    }
+
+    // STRATUM KAN-56 (#97): Launch Point marker - upward triangle with 'L' glyph
+    // (coral). Shown once latched for the sortie; hidden before first takeoff and
+    // hidden when it coincides with the Home/Recovery Point (merged H icon below).
+    MapQuickItem {
+        id:             launchPointMarker
+        coordinate:     _root._lpValid ? _root._launchPoint : QtPositioning.coordinate()
+        visible:        _root._lpValid && !_root._lpHpMerged && !pipMode
+        anchorPoint.x:  sourceItem.width  / 2
+        anchorPoint.y:  sourceItem.height / 2
+        z:              QGroundControl.zOrderVehicles - 1
+
+        sourceItem: StratumPositionMarker {
+            shape:       "triangle"
+            glyph:       qsTr("L")
+            markerColor: "#FF7F50"
+            infoLines: {
+                var lines = _root._fmtCoordLines(qsTr("Launch Point"), _root._launchPoint)
+                lines.push(qsTr("Latched at takeoff (this sortie)"))
+                return lines
+            }
+        }
+    }
+
+    // STRATUM KAN-56 (#97): Home/Recovery Point marker - circle with 'H' glyph (teal,
+    // the QGC/Mission Planner convention). Solid = confirmed by HOME_POSITION;
+    // dashed + spinner = DO_SET_HOME pending (awaiting ack + read-back; a pre-arm set
+    // stays pending until the autopilot applies it at arming); red outline = rejected.
+    // When LP and HP coincide (within the divergence threshold) this single icon
+    // carries a small 'L' badge instead of stacking two icons on the same point.
+    MapQuickItem {
+        id:             homePointMarker
+        coordinate:     _root._hpValid ? _root._hpDisplayCoord : QtPositioning.coordinate()
+        visible:        _root._hpValid && !pipMode
+        anchorPoint.x:  sourceItem.width  / 2
+        anchorPoint.y:  sourceItem.height / 2
+        z:              QGroundControl.zOrderVehicles - 1
+
+        sourceItem: StratumPositionMarker {
+            shape:          "circle"
+            glyph:          qsTr("H")
+            markerColor:    "#14B8A6"
+            outlineDashed:  _root._hpPending
+            spinner:        _root._hpPending
+            rejected:       _root._hpRejected
+            badgeText:      _root._lpHpMerged ? qsTr("L") : ""
+            infoLines: {
+                var lines = _root._fmtCoordLines(qsTr("Home / Recovery Point"), _root._hpDisplayCoord)
+                if (_root._hpPending) {
+                    lines.push(qsTr("State: pending (awaiting vehicle)"))
+                } else if (_root._hpRejected) {
+                    lines.push(qsTr("State: set home REJECTED"))
+                } else {
+                    lines.push(qsTr("State: confirmed by vehicle"))
+                }
+                if (_root._lpHpMerged) {
+                    lines.push(qsTr("Launch point coincides"))
+                }
+                return lines
+            }
+        }
+    }
+
+    // STRATUM KAN-56 (#97): LP -> HP divergence. When the recovery point differs from
+    // the launch point by more than the configured threshold, connect the two icons
+    // (QtLocation MapPolyline has no dash support, so a thin dimmed line stands in for
+    // the dashed spec) and show a persistent divergence indicator at the midpoint.
+    MapPolyline {
+        id:         lpHpLine
+        line.width: 1.5
+        line.color: "#FF7F50"
+        opacity:    0.6
+        z:          QGroundControl.zOrderTrajectoryLines
+        visible:    _root._lpHpDiverged && !pipMode
+        path:       visible ? [_root._launchPoint, _root._hpDisplayCoord] : []
+    }
+
+    MapQuickItem {
+        id:             lpHpDivergenceChip
+        visible:        _root._lpHpDiverged && !pipMode
+        coordinate:     visible ? QtPositioning.coordinate(
+                                      (_root._launchPoint.latitude  + _root._hpDisplayCoord.latitude)  / 2,
+                                      (_root._launchPoint.longitude + _root._hpDisplayCoord.longitude) / 2)
+                                : QtPositioning.coordinate()
+        anchorPoint.x:  sourceItem.width  / 2
+        anchorPoint.y:  sourceItem.height / 2
+        z:              QGroundControl.zOrderVehicles
+
+        sourceItem: Rectangle {
+            color:          "#CC101418"
+            border.color:   "#F59E0B"
+            border.width:   1
+            radius:         3
+            implicitWidth:  divergenceLabel.implicitWidth  + ScreenTools.defaultFontPixelWidth
+            implicitHeight: divergenceLabel.implicitHeight + (ScreenTools.defaultFontPixelHeight * 0.25)
+
+            QGCLabel {
+                id:               divergenceLabel
+                anchors.centerIn: parent
+                text: {
+                    if (!_root._lpHpDiverged) return ""
+                    var d = _root._launchPoint.distanceTo(_root._hpDisplayCoord)
+                    return qsTr("RECOVERY \u2260 LAUNCH (%1 m)").arg(Math.round(d))
+                }
+                color:          "#F59E0B"
+                font.bold:      true
+                font.pointSize: ScreenTools.smallFontPointSize
             }
         }
     }
@@ -1576,13 +1640,74 @@ FlightMap {
                     // lives on the left tool strip ("Set Standoff" -> entry panel with
                     // manual lat/lon or crosshair map pick); this menu keeps only the
                     // remaining point-anchored utilities.
+                    // STRATUM KAN-56 (#97): set-home confirmation is a 1-second
+                    // press-and-hold (same interaction as the control-panel command
+                    // buttons); the old slide-to-confirm path never showed its slider.
+                    // Releasing early cancels. Vehicle.doSetHome runs the terrain
+                    // altitude lookup (with offline fallback) and the map's H icon
+                    // tracks pending -> confirmed/rejected via ack + HOME_POSITION.
+                    QGCButton {
+                        id:                 setHomeHoldButton
+                        Layout.fillWidth:   true
+                        visible:            globals.guidedControllerFlyView.showSetHome
+                        text:               setHomeHoldTimer.running ? qsTr("Keep holding...") : qsTr("Set home here (hold)")
+
+                        onPressed:  setHomeHoldTimer.restart()
+                        onReleased: setHomeHoldTimer.stop()
+                        onCanceled: setHomeHoldTimer.stop()
+
+                        Rectangle {
+                            anchors.left:   parent.left
+                            anchors.top:    parent.top
+                            anchors.bottom: parent.bottom
+                            width:          parent.width * setHomeHoldProgress.progress
+                            color:          "#5914B8A6"
+                            visible:        setHomeHoldTimer.running
+                        }
+
+                        Item {
+                            id: setHomeHoldProgress
+                            property real progress: 0
+                            NumberAnimation on progress {
+                                running:  setHomeHoldTimer.running
+                                from:     0
+                                to:       1
+                                duration: setHomeHoldTimer.interval
+                            }
+                        }
+
+                        Timer {
+                            id:       setHomeHoldTimer
+                            interval: 1000
+                            onTriggered: {
+                                mapClickDropPanel.close()
+                                _activeVehicle.doSetHome(mapClickCoord)
+                            }
+                        }
+                    }
+
+                    // STRATUM KAN-56 (#97): manual GCS/Operator Position from a map
+                    // click (lat/lon; the AMSL altitude keeps the configured manual
+                    // value, adjustable in Fly View settings). The square-G marker
+                    // switches to a dashed outline while the manual source is active.
                     QGCButton {
                         Layout.fillWidth:   true
-                        text:               qsTr("Set home here")
-                        visible:            globals.guidedControllerFlyView.showSetHome
+                        text:               qsTr("Set operator position here")
                         onClicked: {
                             mapClickDropPanel.close()
-                            globals.guidedControllerFlyView.confirmAction(globals.guidedControllerFlyView.actionSetHome, mapClickCoord)
+                            _flyViewSettings.opManualLatitude.rawValue  = mapClickCoord.latitude
+                            _flyViewSettings.opManualLongitude.rawValue = mapClickCoord.longitude
+                            _flyViewSettings.opManualSource.rawValue    = true
+                        }
+                    }
+
+                    QGCButton {
+                        Layout.fillWidth:   true
+                        text:               qsTr("Operator position: use live GNSS")
+                        visible:            _root._opManualSource
+                        onClicked: {
+                            mapClickDropPanel.close()
+                            _flyViewSettings.opManualSource.rawValue = false
                         }
                     }
 
