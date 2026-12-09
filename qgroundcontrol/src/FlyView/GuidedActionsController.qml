@@ -388,11 +388,19 @@ Item {
     // coordinates, set by the right control panel just before it asks for the box). The box opens
     // just left of it, lined up with the pressed button. null (any other caller) keeps the box centred.
     property var popupAnchorRect: null
+    // KAN-59: left-edge commands open their box to the right of the anchor; right-edge commands open left.
+    property bool popupOpensRight: false
 
     function _consumePopupAnchor() {
         var rect = popupAnchorRect
         popupAnchorRect = null
         return rect
+    }
+
+    function _consumePopupOpensRight() {
+        var opensRight = popupOpensRight
+        popupOpensRight = false
+        return opensRight
     }
 
     // STRATUM: Takeoff is confirmed through a dedicated modal dialog (altitude entry +
@@ -401,11 +409,12 @@ Item {
     function showTakeoffDialog() {
         closeAll()
         var anchor = _consumePopupAnchor()
+        var opensRight = _consumePopupOpensRight()
         if (!_activeVehicle) {
             return
         }
         if (_activeVehicle.supports.guidedTakeoffWithAltitude) {
-            takeoffDialogFactory.open({ anchorRect: anchor })
+            takeoffDialogFactory.open({ anchorRect: anchor, openToRight: opensRight })
         } else {
             executeAction(actionTakeoff, undefined, 0, false)
         }
@@ -430,10 +439,11 @@ Item {
     function showChangeHeightDialog() {
         closeAll()
         var anchor = _consumePopupAnchor()
+        var opensRight = _consumePopupOpensRight()
         if (!_activeVehicle || !showChangeAlt) {
             return
         }
-        changeHeightDialogFactory.open({ anchorRect: anchor })
+        changeHeightDialogFactory.open({ anchorRect: anchor, openToRight: opensRight })
     }
 
     QGCPopupDialogFactory {

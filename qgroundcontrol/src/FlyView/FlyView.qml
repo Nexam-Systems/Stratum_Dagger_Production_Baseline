@@ -140,7 +140,8 @@ Item {
     property real   _fullItemZorder:    0
     property real   _pipItemZorder:     QGroundControl.zOrderWidgets
 
-    // STRATUM: camera controls dock to the left only while the video is maximized.
+    // STRATUM: camera controls dock along the bottom while the video is maximized,
+    // so they do not cover the left mission-command column.
     readonly property bool _cameraMaximized: QGroundControl.videoManager.hasVideo &&
                                              videoControl.pipState.state === videoControl.pipState.fullState
     property bool _cameraControlsExpanded: true
@@ -184,6 +185,7 @@ Item {
             engagementController:   engagementController
             rightPanelWidth:        ScreenTools.defaultFontPixelHeight * 9
             rightDockInset:         _root._dockWidth
+            leftDockInset:          _root._dockWidth
             pipView:                _pipView
             pipMode:                !_mainWindowIsMap
             toolInsets:             customOverlay.totalToolInsets
@@ -246,21 +248,23 @@ Item {
 
         Component {
             id: dropperCameraComponent
-            FlyViewCameraControls { compact: true }
+            FlyViewCameraControls { compact: true; dockBottom: true }
         }
 
         Component {
             id: daggerCameraComponent
-            FlyViewCameraControlsDaggerRoot { compact: true }
+            FlyViewCameraControlsDaggerRoot { compact: true; dockBottom: true }
         }
 
         Rectangle {
             id: cameraControlsCard
             anchors.left: flightSurface.left
-            anchors.leftMargin: 8
-            anchors.verticalCenter: flightSurface.verticalCenter
-            width: Math.min(176, flightSurface.width * 0.22)
-            height: Math.min(flightSurface.height - 16, Math.max(180, cameraControlsScroll.contentHeight + 16))
+            anchors.right: flightSurface.right
+            anchors.bottom: flightSurface.bottom
+            anchors.leftMargin: _root._dockWidth + 8
+            anchors.rightMargin: _root._dockWidth + 8
+            anchors.bottomMargin: 8
+            height: Math.min(flightSurface.height * 0.42, Math.max(150, cameraControlsScroll.contentHeight + 16))
             visible: _root._cameraMaximized && _root._cameraControlsExpanded && !QGroundControl.videoManager.fullScreen
             color: qgcPal.highContrast || qgcPal.lightTheme ? qgcPal.window : Qt.rgba(qgcPal.window.r, qgcPal.window.g, qgcPal.window.b, 0.84)
             border.color: qgcPal.groupBorder
@@ -274,14 +278,18 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 6
                 clip: true
-                contentWidth: availableWidth
+                contentWidth: Math.max(availableWidth, controlsHost.implicitWidth)
+                ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+                ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
                 ColumnLayout {
-                    width: cameraControlsScroll.availableWidth
+                    id: controlsHost
+                    width: Math.max(implicitWidth, cameraControlsScroll.availableWidth)
                     spacing: 6
 
                     QGCLabel {
                         Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
                         text: qsTr("CAMERA CONTROLS")
                         font.bold: true
                         wrapMode: Text.WordWrap
@@ -289,7 +297,8 @@ Item {
 
                     Loader {
                         id: cameraControlsLoader
-                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: item ? item.implicitWidth : implicitWidth
                         active: _root._cameraMaximized && _root._cameraControlsExpanded
                         sourceComponent: _stratumIsDagger ? daggerCameraComponent : dropperCameraComponent
                     }
@@ -298,11 +307,11 @@ Item {
         }
 
         QGCButton {
-            anchors.left: _root._cameraControlsExpanded ? cameraControlsCard.right : flightSurface.left
-            anchors.leftMargin: _root._cameraControlsExpanded ? 2 : 8
-            anchors.verticalCenter: flightSurface.verticalCenter
-            width: 36
-            height: 64
+            anchors.horizontalCenter: flightSurface.horizontalCenter
+            anchors.bottom: _root._cameraControlsExpanded ? cameraControlsCard.top : flightSurface.bottom
+            anchors.bottomMargin: _root._cameraControlsExpanded ? 2 : 8
+            width: 72
+            height: 28
             visible: _root._cameraMaximized && !QGroundControl.videoManager.fullScreen
             z: QGroundControl.zOrderTopMost + 1
             Accessible.name: _root._cameraControlsExpanded ? qsTr("Hide camera controls") : qsTr("Show camera controls")
@@ -315,7 +324,7 @@ Item {
                     height: 18
                     sourceSize.height: height
                     fillMode: Image.PreserveAspectFit
-                    source: _root._cameraControlsExpanded ? "/InstrumentValueIcons/cheveron-left.svg" : "/InstrumentValueIcons/cheveron-right.svg"
+                    source: _root._cameraControlsExpanded ? "/InstrumentValueIcons/cheveron-down.svg" : "/InstrumentValueIcons/cheveron-up.svg"
                     color: qgcPal.buttonText
                 }
             }
@@ -510,8 +519,8 @@ Item {
             }
         }
 
-        // STRATUM KAN-55: round 2D/3D map toggle in the bottom-left corner of the map
-        // (that corner is clear of all overlays). Flips the flight view between the 2D
+        // STRATUM KAN-55: round 2D/3D map toggle. Sits just right of the left mission
+        // column so it stays clear of those buttons. Flips the flight view between the 2D
         // map and the Viewer3D perspective scene, where the vehicle is rendered at its
         // actual altitude above the map-tile ground plane. Rendered exactly like the
         // right control-panel command buttons (ToolStripHoverButton accent path): solid
@@ -521,7 +530,8 @@ Item {
             id:              mapDimensionToggle
             anchors.left:    flightSurface.left
             anchors.bottom:  flightSurface.bottom
-            anchors.margins: _toolsMargin
+            anchors.leftMargin: _widgetMargin + widgetLayer.commandPanelWidth + _toolsMargin
+            anchors.bottomMargin: _toolsMargin
             width:           ScreenTools.defaultFontPixelHeight * 2.5
             height:          width
             z:               QGroundControl.zOrderWidgets
@@ -580,9 +590,8 @@ Item {
         // flying the camera away. Same control-panel accent styling as the toggle below.
         Button {
             id:              viewer3DFocusVehicleButton
-            anchors.left:    flightSurface.left
+            anchors.left:    mapDimensionToggle.left
             anchors.bottom:  mapDimensionToggle.top
-            anchors.leftMargin: _toolsMargin
             anchors.bottomMargin: _toolsMargin / 2
             width:           mapDimensionToggle.width
             height:          width

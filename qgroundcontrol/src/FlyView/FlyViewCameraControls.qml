@@ -25,6 +25,8 @@ Item {
     property bool overlayMode: false
     // compact: tighter spacing / fonts for the picture-in-picture / panel context.
     property bool compact: false
+    // KAN-59: maximized camera lays the same controls out side by side along the bottom.
+    property bool dockBottom: false
     signal motionStopped()
     function stopMotion() { motionStopped() }
     onVisibleChanged: if (!visible) stopMotion()
@@ -228,11 +230,17 @@ Item {
         // Keeps the panel inside the window even when dragged or initially placed off-edge.
         margins: ScreenTools.defaultFontPixelWidth
         // Popups render in the window overlay layer; x/y are relative to the
-        // controls card. First open places the panel to the left of the card.
+        // controls card. First open places the panel beside the card, above it
+        // when the cluster is docked along the bottom.
         onOpened: {
             if (!_placed) {
-                x = -(implicitWidth + ScreenTools.defaultFontPixelWidth * 2)
-                y = 0
+                if (root.dockBottom) {
+                    x = 0
+                    y = -(implicitHeight + ScreenTools.defaultFontPixelWidth * 2)
+                } else {
+                    x = -(implicitWidth + ScreenTools.defaultFontPixelWidth * 2)
+                    y = 0
+                }
                 _placed = true
             }
         }
@@ -383,13 +391,21 @@ Item {
         border.width: 1
     }
 
-    ColumnLayout {
+    GridLayout {
         id: contentColumn
         anchors.fill: parent
         anchors.margins: root._pad
-        spacing: root._spacing
+        columns: root.dockBottom ? 4 : 1
+        columnSpacing: root._spacing
+        rowSpacing: root._spacing
 
         // ---- Camera feed select: TV / IR -----------------------------------
+        ColumnLayout {
+            Layout.fillWidth: !root.dockBottom
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: root.dockBottom ? ScreenTools.defaultFontPixelWidth * 16 : -1
+            spacing: root._spacing
+
         SectionLabel { text: qsTr("CAMERA") }
 
         RowLayout {
@@ -432,7 +448,15 @@ Item {
             }
         }
 
+        }
+
         // ---- Gimbal: pan / tilt cross (hold-to-move) -----------------------
+        ColumnLayout {
+            Layout.fillWidth: !root.dockBottom
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: root.dockBottom ? root._btnHeight * 3 + root._spacing * 2 : -1
+            spacing: root._spacing
+
         SectionLabel { text: qsTr("GIMBAL") }
 
         GridLayout {
@@ -477,7 +501,15 @@ Item {
                     .arg(root._fmtAngle(QGroundControl.videoManager.c12RollDegrees))
         }
 
+        }
+
         // ---- Tracking / media ----------------------------------------------
+        ColumnLayout {
+            Layout.fillWidth: !root.dockBottom
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: root.dockBottom ? ScreenTools.defaultFontPixelWidth * 18 : -1
+            spacing: root._spacing
+
         SectionLabel { text: qsTr("TRACKING") }
 
         RowLayout {
@@ -514,7 +546,14 @@ Item {
             }
         }
 
+        }
+
         // ---- Tools: angles panel / target GPS / absolute angles ------------
+        ColumnLayout {
+            Layout.fillWidth: !root.dockBottom
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: root.dockBottom ? ScreenTools.defaultFontPixelWidth * 18 : -1
+            spacing: root._spacing
         // Client build hides these operator-facing diagnostics; dev build keeps them.
         RowLayout {
             Layout.fillWidth: true
@@ -603,6 +642,7 @@ Item {
                     }
                 }
             }
+        }
         }
     }
 

@@ -23,6 +23,7 @@ FlightMap {
     property Item   pipState:                   _pipState
     property var    rightPanelWidth
     property real   rightDockInset:             0       // width of the right control panel hovering over the map's right edge
+    property real   leftDockInset:              0       // width of the left control panel hovering over the map's left edge
     property var    planMasterController
     property var    engagementController          // STRATUM: forwarded so a timed standoff hold can engage
     property bool   pipMode:                    false   // true: map is shown in a small pip mode
@@ -49,7 +50,7 @@ FlightMap {
     // also keeps any default-polygon reset inside the visible area. FlyViewMap (unlike
     // PlanView's editorMap) declares no centerViewport, so define one here.
     property real   _aopTopInset:               (toolInsets ? toolInsets.topEdgeCenterInset : 0) + ScreenTools.defaultFontPixelHeight
-    property rect   centerViewport:             Qt.rect(0, _aopTopInset, Math.max(0, width - rightDockInset), height - _aopTopInset)
+    property rect   centerViewport:             Qt.rect(leftDockInset, _aopTopInset, Math.max(0, width - rightDockInset - leftDockInset), height - _aopTopInset)
 
     // STRATUM: Area-Of-Operations (AOP) edit state. When true the inclusion
     // geofence polygon becomes interactive (draggable vertices, add/remove)

@@ -10,6 +10,15 @@ Rectangle {
     id: root
 
     property var actionModel: []
+    // KAN-59: the 12 mission commands are split across the two screen edges.
+    // "left" is Define AOP, Fetch Target, Takeoff, Land, Hold, Manual.
+    // "right" is RTL, Standoff, Abort, Engage, Change Height, Emergency Kill.
+    property string commandSide: "right"
+    readonly property bool showsLeading: commandSide === "left"
+    readonly property bool showsTrailing: commandSide === "right"
+    // Takeoff moves to the left edge, so its dialog must open to the right of that panel.
+    property bool popupOpensRight: false
+    readonly property real commandButtonSize: 72
     // KAN-53: whichever hold button is currently being held (any HoldCommand reports itself here).
     property var activeHold: null
     property var _holdButtons: []
@@ -166,7 +175,7 @@ Rectangle {
     Item {
         id: actionScroll
 
-        anchors.bottom: previewSection.top
+        anchors.bottom: root.showsTrailing ? previewSection.top : parent.bottom
         anchors.left: parent.left
         anchors.margins: 6
         anchors.right: parent.right
@@ -198,11 +207,12 @@ Rectangle {
                 // Height open their input box straight away (the confirm button inside the box is held).
                 HoldCommand {
                     command: qsTr("Define AOP")
+                    visible: root.showsLeading
                     holdDuration: 1000
                     // Defining the AOP needs no vehicle, so hold on this root when none is connected.
                     vehicleIdentity: root.vehicle ? root.vehicle : root
                     iconSource: "/InstrumentValueIcons/map.svg"
-                    objectName: "missionDefineAOP"
+                    objectName: root.showsLeading ? "missionDefineAOP" : ""
                     visualRole: "navigation"
                     text: qsTr("Define AOP")
                     shortText: qsTr("AOP")
@@ -215,10 +225,11 @@ Rectangle {
 
                 HoldCommand {
                     command: qsTr("Fetch Target")
+                    visible: root.showsLeading
                     enabled: !!root.vehicle
                     holdDuration: 1000
                     iconSource: "/InstrumentValueIcons/target.svg"
-                    objectName: "missionFetchTarget"
+                    objectName: root.showsLeading ? "missionFetchTarget" : ""
                     visualRole: "navigation"
                     text: qsTr("Fetch Target")
                     shortText: qsTr("Target")
@@ -234,25 +245,28 @@ Rectangle {
                 PrimaryCommand {
                     id: takeoffButton
 
+                    visible: root.showsLeading
                     enabled: root.linkReady && root.guidedController && root.guidedController.showTakeoff
                     iconSource: "/InstrumentValueIcons/arrow-thick-up.svg"
-                    objectName: "missionTakeoff"
+                    objectName: root.showsLeading ? "missionTakeoff" : ""
                     visualRole: "navigation"
                     text: qsTr("Takeoff")
                     onClicked: {
                         root.cancelHolds();
                         actionPopup.close();
                         root.guidedController.popupAnchorRect = root.anchorRectFor(takeoffButton);
+                        root.guidedController.popupOpensRight = root.popupOpensRight;
                         root.takeoffRequested();
                     }
                 }
 
                 HoldCommand {
                     command: qsTr("Land")
+                    visible: root.showsLeading
                     enabled: root.linkReady
                     holdDuration: 1000
                     iconSource: "/InstrumentValueIcons/inbox-download.svg"
-                    objectName: "missionLand"
+                    objectName: root.showsLeading ? "missionLand" : ""
                     visualRole: "navigation"
                     text: qsTr("Land")
                     onCommitted: {
@@ -263,10 +277,11 @@ Rectangle {
 
                 HoldCommand {
                     command: qsTr("Hold")
+                    visible: root.showsLeading
                     enabled: root.linkReady
                     holdDuration: 1000
                     iconSource: "/InstrumentValueIcons/pause-solid.svg"
-                    objectName: "missionHold"
+                    objectName: root.showsLeading ? "missionHold" : ""
                     visualRole: "navigation"
                     text: qsTr("Hold")
                     onCommitted: {
@@ -277,10 +292,11 @@ Rectangle {
 
                 HoldCommand {
                     command: qsTr("Manual")
+                    visible: root.showsLeading
                     enabled: root.linkReady
                     holdDuration: 1000
                     iconSource: "/qmlimages/PanelGamepad.svg"
-                    objectName: "missionManual"
+                    objectName: root.showsLeading ? "missionManual" : ""
                     visualRole: "navigation"
                     text: qsTr("Manual")
                     onCommitted: {
@@ -291,11 +307,12 @@ Rectangle {
 
                 HoldCommand {
                     command: qsTr("RTL")
+                    visible: root.showsTrailing
                     // STRATUM #42: grayed when the Layer-1 gate forbids RTL.
                     enabled: root.linkReady && root.rtlAllowed
                     holdDuration: 1000
                     iconSource: "/InstrumentValueIcons/home.svg"
-                    objectName: "missionRTL"
+                    objectName: root.showsTrailing ? "missionRTL" : ""
                     visualRole: "navigation"
                     text: qsTr("RTL")
                     onCommitted: {
@@ -307,9 +324,10 @@ Rectangle {
                 PrimaryCommand {
                     id: standoffButton
 
+                    visible: root.showsTrailing
                     enabled: !!root.vehicle
                     iconSource: "/qmlimages/StandoffMarker.svg"
-                    objectName: "missionStandoff"
+                    objectName: root.showsTrailing ? "missionStandoff" : ""
                     visualRole: "navigation"
                     text: qsTr("Standoff")
                     onClicked: {
@@ -322,12 +340,13 @@ Rectangle {
                 HoldCommand {
                     id: abortButton
 
+                    visible: root.showsTrailing
                     command: qsTr("Abort")
                     // STRATUM #42: Layer-1 abort budget / feasibility gate.
                     enabled: root.linkReady && root.vehicle.armed && root.engagementController && root.vehicle.flightModes.indexOf(root.engagementController.abortModeName) >= 0 && root.abortAllowed
                     holdDuration: 1000
                     iconSource: "/res/Stop.svg"
-                    objectName: "missionAbort"
+                    objectName: root.showsTrailing ? "missionAbort" : ""
                     visualRole: "abort"
                     text: qsTr("Abort")
 
@@ -343,12 +362,13 @@ Rectangle {
                 HoldCommand {
                     id: engageButton
 
+                    visible: root.showsTrailing
                     command: qsTr("Engage")
                     // STRATUM KAN-21: enabled by default when eligible -- the 3 s hold is the confirm.
                     enabled: root.engageEligible
                     holdDuration: 3000
                     iconSource: "/res/chevron-double-right.svg"
-                    objectName: "missionEngage"
+                    objectName: root.showsTrailing ? "missionEngage" : ""
                     visualRole: "engage"
                     text: qsTr("Engage")
 
@@ -369,9 +389,10 @@ Rectangle {
                 CommandButton {
                     id: changeHeightButton
 
+                    visible: root.showsTrailing
                     enabled: root.guidedController && root.guidedController.showChangeAlt
                     iconSource: "/res/chevron-up.svg"
-                    objectName: "missionChangeHeight"
+                    objectName: root.showsTrailing ? "missionChangeHeight" : ""
                     visualRole: "navigation"
                     text: qsTr("Change Height")
                     shortText: qsTr("Height")
@@ -379,6 +400,7 @@ Rectangle {
                         root.cancelHolds();
                         actionPopup.close();
                         root.guidedController.popupAnchorRect = root.anchorRectFor(changeHeightButton);
+                        root.guidedController.popupOpensRight = root.popupOpensRight;
                         root.guidedController.confirmAction(root.guidedController.actionChangeAlt);
                     }
                 }
@@ -392,9 +414,10 @@ Rectangle {
                 CommandButton {
                     readonly property bool killEngaged: !!root.vehicle && root.vehicle.killSwitchEngaged === true
 
+                    visible: root.showsTrailing
                     enabled: !!root.vehicle
                     iconSource: "/qmlimages/PanelAlert.svg"
-                    objectName: "missionEmergencyKill"
+                    objectName: root.showsTrailing ? "missionEmergencyKill" : ""
                     visualRole: killEngaged ? "killActive" : "kill"
                     text: killEngaged ? qsTr("Release Kill") : qsTr("Emergency Kill")
                     shortText: killEngaged ? qsTr("Release") : qsTr("E-Kill")
@@ -420,10 +443,10 @@ Rectangle {
 
                         enabled: entry.enabled
                         iconSource: entry.iconSource
-                        objectName: "missionSecondary_" + entry.text
+                        objectName: root.showsTrailing ? "missionSecondary_" + entry.text : ""
                         visualRole: "navigation"
                         text: entry.text
-                        visible: entry.visible && [qsTr("Takeoff"), qsTr("Standoff"), qsTr("Abort"), qsTr("Engage"),
+                        visible: root.showsTrailing && entry.visible && [qsTr("Takeoff"), qsTr("Standoff"), qsTr("Abort"), qsTr("Engage"),
                                                    qsTr("Fetch Target"), qsTr("Land"), qsTr("Hold"), qsTr("Flight Mode")].indexOf(entry.text) < 0
 
                         onClicked: {
@@ -452,6 +475,7 @@ Rectangle {
     Column {
         id: previewSection
 
+        visible: root.showsTrailing
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.leftMargin: 6
@@ -578,9 +602,9 @@ Rectangle {
         // circle is wide; fill + cap at 60 px lets the circles shrink (down to 32 px) on a short
         // window so every button stays visible without scrolling, but never grow past 60.
         Layout.fillHeight: true
-        Layout.preferredHeight: 60
+        Layout.preferredHeight: root.commandButtonSize
         Layout.minimumHeight: 32
-        Layout.maximumHeight: 60
+        Layout.maximumHeight: root.commandButtonSize
         property string shortText: text                     // label shown inside the circle
         readonly property real circleSize: Math.max(0, Math.min(width, height))
         padding: 0
@@ -634,7 +658,7 @@ Rectangle {
 
         TextMetrics {
             id: longestWord
-            font.pointSize: ScreenTools.smallFontPointSize * Math.max(0.55, Math.min(1, _d / 60))
+            font.pointSize: ScreenTools.smallFontPointSize * Math.max(0.55, Math.min(1, _d / root.commandButtonSize))
             text: control.shortText.split(" ").reduce(function (a, b) { return b.length > a.length ? b : a }, "")
         }
 
@@ -675,9 +699,9 @@ Rectangle {
 
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.preferredHeight: 60
+        Layout.preferredHeight: root.commandButtonSize
         Layout.minimumHeight: 32
-        Layout.maximumHeight: 60
+        Layout.maximumHeight: root.commandButtonSize
         property string shortText: text
         readonly property real circleSize: Math.max(0, Math.min(width, height))
         padding: 0

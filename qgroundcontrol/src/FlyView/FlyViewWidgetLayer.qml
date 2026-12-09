@@ -27,10 +27,19 @@ Item {
     property bool panelExpanded: true
     readonly property real commandPanelWidth: Math.min(138, Math.max(122, width * 0.11))
     property alias previewSlot: toolStrip.previewSlot
-    readonly property real holdProgress: toolStrip.holdProgress
-    readonly property string holdCommand: toolStrip.holdCommand
-    readonly property bool holdComplete: toolStrip.holdComplete
-    readonly property color holdColor: toolStrip.holdColor     // KAN-53: hold bar colour (button colour once complete)
+    // KAN-59: holds can start on either edge. Prefer whichever panel currently has one.
+    readonly property bool _leftHoldActive: leftMissionPanel.holdCommand !== ""
+    readonly property real holdProgress: _leftHoldActive ? leftMissionPanel.holdProgress : toolStrip.holdProgress
+    readonly property string holdCommand: _leftHoldActive ? leftMissionPanel.holdCommand : toolStrip.holdCommand
+    readonly property bool holdComplete: _leftHoldActive ? leftMissionPanel.holdComplete : toolStrip.holdComplete
+    readonly property color holdColor: _leftHoldActive ? leftMissionPanel.holdColor : toolStrip.holdColor     // KAN-53: hold bar colour (button colour once complete)
+
+    function cancelMissionHolds() {
+        if (leftMissionPanel)
+            leftMissionPanel.cancelHolds()
+        if (toolStrip)
+            toolStrip.cancelHolds()
+    }
     property var    standoffController              // STRATUM: forwarded to the dropper drop check
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
@@ -51,12 +60,12 @@ Item {
     // (FlyViewToolBar). These functions keep the logic here (where the standoff panel
     // and the AOP map editor live) and are invoked from FlyView.qml's ribbon wiring.
     function startAOP() {
-        toolStrip.cancelHolds()
+        cancelMissionHolds()
         standoffPanel.close()
         mapControl.startAOPEdit()
     }
     function toggleStandoff() {
-        toolStrip.cancelHolds()
+        cancelMissionHolds()
         if (mapControl && mapControl._aopEditMode) mapControl.cancelAOPEdit()
         standoffPanel.toggle()
     }
@@ -68,7 +77,7 @@ Item {
         if (!coordinate || !coordinate.isValid) {
             return
         }
-        toolStrip.cancelHolds()
+        cancelMissionHolds()
         if (mapControl && mapControl._aopEditMode) mapControl.cancelAOPEdit()
         if (!standoffPanel.visible) {
             standoffPanel.open()
@@ -93,7 +102,7 @@ Item {
         if (standoffLonField) standoffLonField.text = ""
     }
     onPanelExpandedChanged: if (!panelExpanded) {
-        if (toolStrip) toolStrip.cancelHolds()
+        cancelMissionHolds()
         if (standoffPanel) standoffPanel.close()
     }
 
@@ -229,9 +238,10 @@ Item {
 
     QGCToolInsets {
         id:                     _totalToolInsets
-        leftEdgeTopInset:       0
-        leftEdgeCenterInset:    0
-        leftEdgeBottomInset:    virtualJoystickMultiTouch.visible ? virtualJoystickMultiTouch.leftEdgeBottomInset : parentToolInsets.leftEdgeBottomInset
+        leftEdgeTopInset:       leftMissionPanel.visible ? commandPanelWidth + _toolsMargin : 0
+        leftEdgeCenterInset:    leftEdgeTopInset
+        leftEdgeBottomInset:    Math.max(leftMissionPanel.visible ? commandPanelWidth + _toolsMargin : 0,
+                                        virtualJoystickMultiTouch.visible ? virtualJoystickMultiTouch.leftEdgeBottomInset : parentToolInsets.leftEdgeBottomInset)
         rightEdgeTopInset:      toolStrip.visible ? commandPanelWidth + _toolsMargin : 0
         rightEdgeCenterInset:   rightEdgeTopInset
         rightEdgeBottomInset:   rightEdgeTopInset
@@ -297,7 +307,7 @@ Item {
         anchors.bottom:             parent.bottom
         anchors.bottomMargin:       bottomLoaderMargin
         anchors.left:               parent.left
-        anchors.leftMargin:         _toolsMargin
+        anchors.leftMargin:         (leftMissionPanel.visible ? commandPanelWidth : 0) + _toolsMargin
         anchors.rightMargin:        commandPanelWidth + _toolsMargin
         source:                     "qrc:/qml/QGroundControl/FlyView/VirtualJoystick.qml"
         active:                     _virtualJoystickEnabled && !(_activeVehicle ? _activeVehicle.usingHighLatencyLink : false)
@@ -348,9 +358,35 @@ Item {
         onFetchCameraTarget: _root.fetchCameraTarget()
     }
 
+    // KAN-59: first six mission commands on the left edge.
+    RightMissionPanel {
+        id:                     leftMissionPanel
+        anchors.left:           parent.left
+        anchors.top:            parent.top
+        anchors.bottom:         parent.bottom
+        width:                  _root.commandPanelWidth
+        commandSide:            "left"
+        popupOpensRight:        true
+        vehicle:                _root._activeVehicle
+        guidedController:       _root._guidedController
+        engagementController:   _root.engagementController
+        cameraPrimary:          _root.cameraMaximized
+        backgroundOpacity:      Math.max(0, Math.min(1, Number(QGroundControl.settingsManager.flyViewSettings.rightPanelOpacity.rawValue) / 100))
+        rtlAbortGate:           rtlAbortGate
+        contextActive:          _root.visible && _root.panelExpanded && !(_root.mapControl && _root.mapControl._aopEditMode) && !standoffPanel.visible
+        actionModel:            missionActions.model
+        z:                      QGroundControl.zOrderWidgets
+        visible:                _root.panelExpanded
+        onTakeoffRequested: _root._guidedController.showTakeoffDialog()
+        onStandoffRequested: _root.toggleStandoff()
+        onAopRequested: _root.startAOP()
+        onFetchRequested: _root.fetchCameraTarget()
+    }
+
     RightMissionPanel {
         id:                     toolStrip
         anchors.right:          parent.right
+        commandSide:            "right"
         anchors.top:            parent.top
         anchors.bottom:         parent.bottom
         width:                  _root.commandPanelWidth
