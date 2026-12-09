@@ -18,7 +18,7 @@ Rectangle {
     readonly property bool showsTrailing: commandSide === "right"
     // Takeoff moves to the left edge, so its dialog must open to the right of that panel.
     property bool popupOpensRight: false
-    readonly property real commandButtonSize: 72
+    readonly property real commandButtonSize: 56
     // KAN-53: whichever hold button is currently being held (any HoldCommand reports itself here).
     property var activeHold: null
     property var _holdButtons: []
@@ -177,9 +177,13 @@ Rectangle {
 
         anchors.bottom: root.showsTrailing ? previewSection.top : parent.bottom
         anchors.left: parent.left
-        anchors.margins: 6
         anchors.right: parent.right
         anchors.top: parent.top
+        anchors.topMargin: 6
+        anchors.bottomMargin: 6
+        // KAN-59: keep only a small gap between the circles and the screen edge.
+        anchors.leftMargin: root.showsLeading ? 2 : 6
+        anchors.rightMargin: root.showsTrailing ? 2 : 6
         clip: true
 
         ColumnLayout {
@@ -599,14 +603,16 @@ Rectangle {
         Accessible.name: text
         Layout.fillWidth: true
         // Circular button (KAN-51): icon + short label inside the circle. The cell is as tall as the
-        // circle is wide; fill + cap at 60 px lets the circles shrink (down to 32 px) on a short
-        // window so every button stays visible without scrolling, but never grow past 60.
+        // circle is wide; fill + cap lets the circles shrink (down to 32 px) on a short
+        // window so every button stays visible without scrolling, but never grow past commandButtonSize.
         Layout.fillHeight: true
         Layout.preferredHeight: root.commandButtonSize
         Layout.minimumHeight: 32
         Layout.maximumHeight: root.commandButtonSize
         property string shortText: text                     // label shown inside the circle
-        readonly property real circleSize: Math.max(0, Math.min(width, height))
+        readonly property real circleSize: Math.max(0, Math.min(width, height, root.commandButtonSize))
+        // Pin the circle to the screen edge instead of centering it in the wide panel.
+        readonly property real circleX: root.showsLeading ? 2 : Math.max(0, width - circleSize - 2)
         padding: 0
         leftPadding: 0
         rightPadding: 0
@@ -620,7 +626,7 @@ Rectangle {
             readonly property bool _special: root.actionSpecial(actionButton.visualRole)
             readonly property color baseFill: actionButton.enabled ? root.actionFill(actionButton.visualRole)
                                              : panelPalette.lightTheme ? commandPalette.button : "#172A34"
-            x: (actionButton.width - width) / 2
+            x: actionButton.circleX
             y: 0
             width: actionButton.circleSize
             height: width
@@ -663,7 +669,8 @@ Rectangle {
         }
 
         Column {
-            anchors.centerIn: parent
+            x: control.circleX + Math.max(0, (control.circleSize - width) / 2)
+            anchors.verticalCenter: parent.verticalCenter
             spacing: 1
 
             QGCColoredImage {
@@ -703,7 +710,8 @@ Rectangle {
         Layout.minimumHeight: 32
         Layout.maximumHeight: root.commandButtonSize
         property string shortText: text
-        readonly property real circleSize: Math.max(0, Math.min(width, height))
+        readonly property real circleSize: Math.max(0, Math.min(width, height, root.commandButtonSize))
+        readonly property real circleX: root.showsLeading ? 2 : Math.max(0, width - circleSize - 2)
         padding: 0
         leftPadding: 0
         rightPadding: 0
@@ -729,7 +737,7 @@ Rectangle {
             readonly property bool _special: root.actionSpecial(holdButton.visualRole)
             readonly property color baseFill: holdButton.enabled ? root.actionFill(holdButton.visualRole)
                                              : panelPalette.lightTheme ? holdPalette.button : "#172A34"
-            x: (holdButton.width - width) / 2
+            x: holdButton.circleX
             y: 0
             width: holdButton.circleSize
             height: width

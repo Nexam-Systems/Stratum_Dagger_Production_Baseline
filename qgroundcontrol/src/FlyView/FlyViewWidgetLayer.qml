@@ -362,6 +362,7 @@ Item {
     RightMissionPanel {
         id:                     leftMissionPanel
         anchors.left:           parent.left
+        anchors.leftMargin:     6 - _toolsMargin
         anchors.top:            parent.top
         anchors.bottom:         parent.bottom
         width:                  _root.commandPanelWidth
@@ -386,6 +387,7 @@ Item {
     RightMissionPanel {
         id:                     toolStrip
         anchors.right:          parent.right
+        anchors.rightMargin:    6 - _toolsMargin
         commandSide:            "right"
         anchors.top:            parent.top
         anchors.bottom:         parent.bottom
