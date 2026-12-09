@@ -44,30 +44,56 @@ Item {
     property var    standoffController              // STRATUM: forwarded to the dropper drop check
     property var    viewer3DScene                   // STRATUM KAN-59: loaded 3D scene, for center-on-vehicle
     property string standoffAutoEngageWarning: ""
+    property var    _standoffParamObject: null
+
+    // FactPanelController locks onto whichever vehicle is active when it is created.
+    // The fly view outlives connect, so a controller created at startup would talk to
+    // the offline vehicle and miss STDF_AUTO_ENG_EN. Create one at the moment of the write.
+    Component {
+        id: standoffParamComponent
+        FactPanelController { }
+    }
+
+    function _freshStandoffParams() {
+        if (_standoffParamObject) {
+            _standoffParamObject.destroy()
+            _standoffParamObject = null
+        }
+        _standoffParamObject = standoffParamComponent.createObject(_root)
+        return _standoffParamObject
+    }
 
     // Writes the firmware auto-engage parameters. The vehicle, not the GCS, changes mode.
-    FactPanelController { id: _standoffParams }
-
     function _pushStandoffAutoEngage(enabled, seconds) {
         standoffAutoEngageWarning = ""
+        var vehicle = _activeVehicle
+        if (!vehicle || !vehicle.parameterManager || !vehicle.parameterManager.parametersReady) {
+            standoffAutoEngageWarning = qsTr("Vehicle parameters are still loading. Auto engage was not sent.")
+            return
+        }
+        var params = _freshStandoffParams()
+        if (!params) {
+            standoffAutoEngageWarning = qsTr("Could not reach the vehicle parameters. Auto engage was not sent.")
+            return
+        }
         if (!enabled) {
-            if (_standoffParams.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
-                _standoffParams.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 0
+            if (params.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
+                params.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 0
             }
             return
         }
-        if (!_standoffParams.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
+        if (!params.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
             standoffAutoEngageWarning = qsTr("STDF_AUTO_ENG_EN is not on this vehicle. Auto engage was not sent.")
             console.warn(standoffAutoEngageWarning)
             return
         }
-        _standoffParams.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 1
-        if (!_standoffParams.parameterExists(-1, "STDF_ENG_TMR")) {
+        params.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 1
+        if (!params.parameterExists(-1, "STDF_ENG_TMR")) {
             standoffAutoEngageWarning = qsTr("STDF_ENG_TMR is not on this vehicle. The hold time was not sent.")
             console.warn(standoffAutoEngageWarning)
             return
         }
-        _standoffParams.getParameterFact(-1, "STDF_ENG_TMR").value = Math.max(0, Math.min(300, seconds))
+        params.getParameterFact(-1, "STDF_ENG_TMR").value = Math.max(0, Math.min(300, seconds))
     }
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
@@ -545,6 +571,7 @@ Item {
         }
 
         function open() {
+            standoffAutoEngageWarning = ""
             _anchorCenterY = toolStrip.standoffAnchorCenterY()
             visible = true
             if (mapControl) {
