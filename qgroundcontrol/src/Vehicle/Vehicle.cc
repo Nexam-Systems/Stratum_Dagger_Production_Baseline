@@ -91,6 +91,10 @@
 #include <QtCore/QDateTime>
 
 QGC_LOGGING_CATEGORY(VehicleLog, "Vehicle.Vehicle")
+// STRATUM KAN-56 (#97): sortie record - Launch Point latches, Home/Recovery Point
+// changes (with ack results) and related position-entity events. Enable alongside
+// the operator-position log in PositionManager for the full sortie history.
+QGC_LOGGING_CATEGORY(StratumSortieLog, "Stratum.Sortie")
 
 #define UPDATE_TIMER 50
 #define DEFAULT_LAT  38.965767f
@@ -247,7 +251,11 @@ void Vehicle::_commonInit(LinkInterface* link)
     connect(this, &Vehicle::vtolInFwdFlightChanged, this, &Vehicle::inFwdFlightChanged);
 
     connect(QGCPositionManager::instance(), &QGCPositionManager::gcsPositionChanged, this, &Vehicle::_updateDistanceHeadingGCS);
-    connect(QGCPositionManager::instance(), &QGCPositionManager::gcsPositionChanged, this, &Vehicle::_updateHomepoint);
+
+    // STRATUM KAN-56 (#97): the GCS/operator position must never alias the vehicle's
+    // Home/Recovery Point; the auto "update home from GCS GPS" path was removed.
+    // Request the authoritative HOME_POSITION as soon as the initial connect completes.
+    connect(this, &Vehicle::initialConnectComplete, this, &Vehicle::_requestHomePositionReadback);
 
     _missionManager = new MissionManager(this);
     connect(_missionManager, &MissionManager::error,                    this, &Vehicle::_missionManagerError);
@@ -907,6 +915,33 @@ void Vehicle::_handleGlobalPositionInt(mavlink_message_t& message)
 
     _globalPositionIntMessageAvailable = true;
     QGeoCoordinate newPosition(globalPositionInt.lat  / (double)1E7, globalPositionInt.lon / (double)1E7, globalPositionInt.alt  / 1000.0);
+
+    // STRATUM KAN-56 (#97): Launch Point support.
+    // While still on the ground, remember the latest position so the primary latch
+    // (EXTENDED_SYS_STATE leaving ON_GROUND) can use the last pre-takeoff sample.
+    // Fallback latch (no landed_state available): armed and above the configured
+    // relative altitude continuously for >= 1 s latches the position captured at arming.
+    if (!_launchLatchedThisSortie) {
+        if (_lastLandedState == MAV_LANDED_STATE_ON_GROUND || (!_landedStateSeen && !_flying)) {
+            _lastOnGroundCoordinate = newPosition;
+        }
+        if (!_landedStateSeen && _armed) {
+            const double minAltitude = SettingsManager::instance()->flyViewSettings()->launchPointMinAltitude()->rawValue().toDouble();
+            const double relativeAlt = globalPositionInt.relative_alt / 1000.0;
+            if (relativeAlt > minAltitude) {
+                const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                if (_lpFallbackAboveSinceMs == 0) {
+                    _lpFallbackAboveSinceMs = now;
+                } else if ((now - _lpFallbackAboveSinceMs) >= 1000) {
+                    _latchLaunchPoint(_armedPosition.isValid() ? _armedPosition : _lastOnGroundCoordinate,
+                                      "armed + altitude fallback");
+                }
+            } else {
+                _lpFallbackAboveSinceMs = 0;
+            }
+        }
+    }
+
     if (newPosition != _coordinate) {
         _coordinate = newPosition;
         emit coordinateChanged(_coordinate);
@@ -1066,6 +1101,21 @@ void Vehicle::_handleExtendedSysState(mavlink_message_t& message)
 
     mavlink_extended_sys_state_t extendedState;
     mavlink_msg_extended_sys_state_decode(&message, &extendedState);
+
+    // STRATUM KAN-56 (#97): primary Launch Point latch. On the transition out of
+    // ON_GROUND, latch the last position sampled while still on the ground. Latched
+    // at most once per sortie (reset when a new arming cycle starts).
+    if (extendedState.landed_state != MAV_LANDED_STATE_UNDEFINED) {
+        _landedStateSeen = true;
+        const bool leftGround = (_lastLandedState == MAV_LANDED_STATE_ON_GROUND) &&
+                                (extendedState.landed_state == MAV_LANDED_STATE_TAKEOFF ||
+                                 extendedState.landed_state == MAV_LANDED_STATE_IN_AIR);
+        if (leftGround && !_launchLatchedThisSortie) {
+            _latchLaunchPoint(_lastOnGroundCoordinate.isValid() ? _lastOnGroundCoordinate : _coordinate,
+                              "EXTENDED_SYS_STATE ground->air transition");
+        }
+        _lastLandedState = extendedState.landed_state;
+    }
 
     switch (extendedState.landed_state) {
     case MAV_LANDED_STATE_ON_GROUND:
@@ -1241,6 +1291,17 @@ void Vehicle::_handleHomePosition(mavlink_message_t& message)
                                     homePos.longitude / 10000000.0,
                                     homePos.altitude / 1000.0);
     _setHomePosition(newHomePosition);
+
+    // STRATUM KAN-56 (#97): a HOME_POSITION read-back confirms the displayed HP.
+    // This also resolves a pending operator DO_SET_HOME (PX4 emits HOME_POSITION
+    // unsolicited on every accepted change; pre-arm sets are applied at arming).
+    if (_homePositionState != HomePositionConfirmed) {
+        qCInfo(StratumSortieLog) << "Home/Recovery Point confirmed by HOME_POSITION:"
+                                 << newHomePosition.latitude() << newHomePosition.longitude()
+                                 << "alt AMSL" << newHomePosition.altitude();
+        _pendingHomePosition = QGeoCoordinate();
+        _setHomePositionState(HomePositionConfirmed);
+    }
 }
 
 void Vehicle::_updateArmed(bool armed)
@@ -1260,6 +1321,20 @@ void Vehicle::_updateArmed(bool armed)
             _clearCameraTriggerPoints();
             // Reset battery warning
             _lowestBatteryChargeStateAnnouncedMap.clear();
+
+            // STRATUM KAN-56 (#97): a new arming cycle starts a new sortie. Clear the
+            // previous Launch Point (it latches again at takeoff detection) and request
+            // the authoritative HOME_POSITION - PX4 (re)establishes home at arming,
+            // including applying any pre-arm DO_SET_HOME (SITL-verified).
+            _launchLatchedThisSortie = false;
+            _lpFallbackAboveSinceMs = 0;
+            _lastOnGroundCoordinate = _coordinate;
+            if (_launchPoint.isValid()) {
+                _launchPoint = QGeoCoordinate();
+                qCInfo(StratumSortieLog) << "Launch Point cleared: new sortie (armed)";
+                emit launchPointChanged(_launchPoint);
+            }
+            _requestHomePositionReadback();
         } else {
             _trajectoryPoints->stop();
             _flightTimerStop();
@@ -2936,22 +3011,97 @@ void Vehicle::_updateDistanceHeadingGCS()
     }
 }
 
-void Vehicle::_updateHomepoint()
+// STRATUM KAN-56 (#97): Launch Point latch. Called at most once per sortie; the
+// coordinate carries the AMSL altitude from GLOBAL_POSITION_INT.
+void Vehicle::_latchLaunchPoint(const QGeoCoordinate& coord, const char* sourceDesc)
 {
-    const bool setHomeCmdSupported = firmwarePlugin()->supportedMissionCommands(vehicleClass()).contains(MAV_CMD_DO_SET_HOME);
-    const bool updateHomeActivated = SettingsManager::instance()->flyViewSettings()->updateHomePosition()->rawValue().toBool();
-    if(setHomeCmdSupported && updateHomeActivated){
-        QGeoCoordinate gcsPosition = QGCPositionManager::instance()->gcsPosition();
-        if (coordinate().isValid() && gcsPosition.isValid()) {
-            sendMavCommand(defaultComponentId(),
-                           MAV_CMD_DO_SET_HOME, false,
-                           0,
-                           0, 0, 0,
-                           static_cast<float>(gcsPosition.latitude()) ,
-                           static_cast<float>(gcsPosition.longitude()),
-                           static_cast<float>(gcsPosition.altitude()));
-        }
+    if (_launchLatchedThisSortie) {
+        return;
     }
+    if (!coord.isValid()) {
+        qCWarning(StratumSortieLog) << "Launch Point latch skipped (invalid coordinate), source:" << sourceDesc;
+        return;
+    }
+
+    _launchLatchedThisSortie = true;
+    _launchPoint = coord;
+    qCInfo(StratumSortieLog) << "Launch Point latched:" << coord.latitude() << coord.longitude()
+                             << "alt AMSL" << coord.altitude() << "source:" << sourceDesc;
+    emit launchPointChanged(_launchPoint);
+}
+
+void Vehicle::_setHomePositionState(HomePositionState state)
+{
+    if (_homePositionState != state) {
+        _homePositionState = state;
+        emit homePositionStateChanged();
+    }
+}
+
+// STRATUM KAN-56 (#97): request the authoritative HOME_POSITION (message 242).
+// Used on initial connect, after arming and after every DO_SET_HOME; the read-back
+// (also emitted unsolicited by PX4 on change) is what confirms the displayed HP.
+void Vehicle::_requestHomePositionReadback()
+{
+    requestMessage(
+        [](void* /*resultHandlerData*/, MAV_RESULT /*commandResult*/,
+           RequestMessageResultHandlerFailureCode_t failureCode, const mavlink_message_t& /*message*/) {
+            if (failureCode != RequestMessageNoFailure && failureCode != RequestMessageFailureDuplicate) {
+                qCDebug(StratumSortieLog) << "HOME_POSITION read-back request failed, code" << failureCode;
+            }
+        },
+        nullptr, _defaultComponentId, MAVLINK_MSG_ID_HOME_POSITION);
+}
+
+void Vehicle::_doSetHomeResultHandler(void* resultHandlerData, int /*compId*/, const mavlink_command_ack_t& ack, MavCmdResultFailureCode_t failureCode)
+{
+    Vehicle* vehicle = static_cast<Vehicle*>(resultHandlerData);
+
+    if (failureCode == MavCmdResultCommandResultOnly && ack.result == MAV_RESULT_ACCEPTED) {
+        qCInfo(StratumSortieLog) << "DO_SET_HOME accepted, awaiting HOME_POSITION read-back";
+        // Stay Pending until the HOME_POSITION read-back arrives. For a pre-arm set the
+        // autopilot applies (and emits) it at arming, so Pending can persist until then.
+        vehicle->_requestHomePositionReadback();
+        return;
+    }
+
+    qCWarning(StratumSortieLog) << "DO_SET_HOME rejected/failed, ack result" << ack.result
+                                << "failure code" << failureCode;
+    vehicle->_setHomePositionState(HomePositionRejected);
+    QGC::showAppMessage(tr("Set home rejected by vehicle (result %1)").arg(ack.result));
+}
+
+// STRATUM KAN-56 (#97): send MAV_CMD_DO_SET_HOME (param1=0: explicit lat/lon/alt AMSL)
+// with state tracking. The HP icon shows Pending until both the COMMAND_ACK (accepted)
+// and a HOME_POSITION read-back are received, and Rejected on a failed ack.
+void Vehicle::sendDoSetHome(const QGeoCoordinate& coord)
+{
+    if (!coord.isValid()) {
+        return;
+    }
+
+    qCInfo(StratumSortieLog) << "DO_SET_HOME requested:" << coord.latitude() << coord.longitude()
+                             << "alt AMSL" << coord.altitude() << (_armed ? "(armed)" : "(pre-arm)");
+
+    _pendingHomePosition = coord;
+    _setHomePositionState(HomePositionPending);
+    emit homePositionStateChanged();    // pendingHomePosition shares this notify signal
+
+    MavCmdAckHandlerInfo_t handlerInfo = {};
+    handlerInfo.resultHandler     = _doSetHomeResultHandler;
+    handlerInfo.resultHandlerData = this;
+
+    // COMMAND_INT carries lat/lon as doubles (scaled int32) - full coordinate precision,
+    // unlike COMMAND_LONG's float params which truncate to meter level.
+    sendMavCommandIntWithHandler(&handlerInfo,
+                                 defaultComponentId(),
+                                 MAV_CMD_DO_SET_HOME,
+                                 MAV_FRAME_GLOBAL,
+                                 0,                                     // param1: 0 = use specified location
+                                 0, 0, static_cast<float>(qQNaN()),     // param2-4
+                                 coord.latitude(),
+                                 coord.longitude(),
+                                 static_cast<float>(coord.altitude()));
 }
 
 void Vehicle::_updateHobbsMeter()

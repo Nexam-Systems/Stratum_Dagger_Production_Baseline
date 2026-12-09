@@ -33,9 +33,6 @@
                     "setting": "flyViewSettings.showSimpleCameraControl"
                 },
                 {
-                    "setting": "flyViewSettings.updateHomePosition"
-                },
-                {
                     "setting": "flyViewSettings.enableAutomaticMissionPopups"
                 }
             ]
