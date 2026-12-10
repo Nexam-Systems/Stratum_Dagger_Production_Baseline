@@ -74,7 +74,7 @@ Item {
     property double _inToleranceSinceMs: 0
 
     // Operator option from the Set Standoff panel. The GCS does not change flight mode.
-    // When this is armed, Set Standoff writes STDF_AUTO_ENG_EN and STDF_ENG_TMR; the
+    // When this is armed, Set Standoff writes STDF_ENG_AUTO_EN and STDF_ENG_TMR; the
     // firmware holds at the slot and then enters Engagement. Negative means the option is off.
     // The properties below only drive the on-map countdown.
     property var    engagementController

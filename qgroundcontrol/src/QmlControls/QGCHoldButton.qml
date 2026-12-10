@@ -55,6 +55,14 @@ QGCButton {
 
     QGCPalette { id: _holdPalette; colorGroupEnabled: control.enabled }
 
+    // The pressed face is buttonHighlight, which matches the old fill, so the hold
+    // progress disappeared into the button. Shift that colour by luminance so the
+    // fill stays visible in Light, Normal and High Contrast.
+    function _holdFillColor(base) {
+        var lum = (0.2126 * base.r) + (0.7152 * base.g) + (0.0722 * base.b)
+        return lum > 0.45 ? Qt.darker(base, 1.65) : Qt.lighter(base, 1.85)
+    }
+
     // Progress fill, drawn over the button face while it is being held.
     Rectangle {
         anchors.left:   parent.left
@@ -63,7 +71,7 @@ QGCButton {
         width:          parent.width * control.holdProgress
         visible:        control.holdProgress > 0
         radius:         control.backRadius
-        color:          _holdPalette.buttonHighlight
-        opacity:        0.65
+        color:          control._holdFillColor(_holdPalette.buttonHighlight)
+        opacity:        0.9
     }
 }

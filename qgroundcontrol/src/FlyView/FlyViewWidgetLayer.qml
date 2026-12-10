@@ -76,18 +76,23 @@ Item {
             standoffAutoEngageWarning = qsTr("Could not reach the vehicle parameters. Auto engage was not sent.")
             return
         }
+        // Current firmware names this STDF_ENG_AUTO_EN. Keep the older name as a fallback.
+        var enableName = ""
+        if (params.parameterExists(-1, "STDF_ENG_AUTO_EN"))
+            enableName = "STDF_ENG_AUTO_EN"
+        else if (params.parameterExists(-1, "STDF_AUTO_ENG_EN"))
+            enableName = "STDF_AUTO_ENG_EN"
         if (!enabled) {
-            if (params.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
-                params.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 0
-            }
+            if (enableName !== "")
+                params.getParameterFact(-1, enableName).value = 0
             return
         }
-        if (!params.parameterExists(-1, "STDF_AUTO_ENG_EN")) {
-            standoffAutoEngageWarning = qsTr("STDF_AUTO_ENG_EN is not on this vehicle. Auto engage was not sent.")
+        if (enableName === "") {
+            standoffAutoEngageWarning = qsTr("STDF_ENG_AUTO_EN is not on this vehicle. Auto engage was not sent.")
             console.warn(standoffAutoEngageWarning)
             return
         }
-        params.getParameterFact(-1, "STDF_AUTO_ENG_EN").value = 1
+        params.getParameterFact(-1, enableName).value = 1
         if (!params.parameterExists(-1, "STDF_ENG_TMR")) {
             standoffAutoEngageWarning = qsTr("STDF_ENG_TMR is not on this vehicle. The hold time was not sent.")
             console.warn(standoffAutoEngageWarning)
