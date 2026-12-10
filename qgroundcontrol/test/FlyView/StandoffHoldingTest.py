@@ -196,6 +196,8 @@ Item {
     property bool active:   c._standoffActive
     property bool stateOk:  c.inStandoffOrHold
     property string mode:   c.vehicleMode
+    property bool counting: c.autoEngageCounting
+    property real progress: c.autoEngageProgress
 
     property int  req:    0
     property int  holdFor: -1
@@ -278,8 +280,12 @@ class StandoffHoldingTest(unittest.TestCase):
         self.settle()
         self.assertTrue(self.holding())
         self.assertEqual(self.vehicle.flightMode, "Hold")
+        self.assertTrue(self.item.property("counting"))
         QTest.qWait(1600)
-        self.assertEqual(self.vehicle.flightMode, "Engagement")
+        # Firmware owns the mode change. The GCS only runs the countdown.
+        self.assertEqual(self.vehicle.flightMode, "Hold")
+        self.assertGreaterEqual(self.item.property("progress"), 1)
+        self.assertTrue(self.item.property("counting"))
         self.assertTrue(self.item.property("active"))
         self.assertTrue(self.holding())
 
@@ -291,8 +297,10 @@ class StandoffHoldingTest(unittest.TestCase):
         self.vehicle.flightMode = "Hold"
         self.settle()
         self.assertTrue(self.holding())
+        self.assertTrue(self.item.property("counting"))
         self.vehicle.flightMode = "Position"
-        QTest.qWait(1600)
+        QTest.qWait(200)
+        self.assertFalse(self.item.property("counting"))
         self.assertEqual(self.vehicle.flightMode, "Position")
         self.assertTrue(self.item.property("active"))
 

@@ -73,15 +73,20 @@ Item {
     property bool   _holdArmed:         false  // seen in Standoff mode since the command was accepted
     property double _inToleranceSinceMs: 0
 
-    // Operator option from the Set Standoff panel. After the vehicle is holding at the slot,
-    // keep that Hold for this many seconds, then command Engagement. Negative means the option is off.
-    property var    engagementController    // same controller the Engage button uses
+    // Operator option from the Set Standoff panel. The GCS does not change flight mode.
+    // When this is armed, Set Standoff writes STDF_ENG_AUTO_EN and STDF_ENG_TMR; the
+    // firmware holds at the slot and then enters Engagement. Negative means the option is off.
+    // The properties below only drive the on-map countdown.
+    property var    engagementController
     property int    _holdThenEngageSeconds:    -1
     property bool   _holdThenEngageArmed:      false
-    property bool   _holdThenEngageLatched:    false  // countdown has started; leaving Hold cancels Engagement
+    property bool   _holdThenEngageLatched:    false
+    property bool   _autoEngageComplete:       false
     property double _holdThenEngageSinceMs:    0
-    property bool   _holdCommanded:         false  // Dropper: Hold was commanded on arrival
-    property string _modeWhenHoldRequested: ""
+    property double _settleSinceMs:            0
+    property bool   autoEngageCounting:        false
+    property real   autoEngageProgress:        0
+    property int    autoEngageSecondsRemaining: 0
 
     property var    _pending:           null   // request awaiting its ACK
     property double _rejectedAtMs:      0
@@ -202,9 +207,39 @@ Item {
         _holdThenEngageSeconds = -1
         _holdThenEngageArmed = false
         _holdThenEngageLatched = false
+        _autoEngageComplete = false
         _holdThenEngageSinceMs = 0
-        _holdCommanded = false
-        _modeWhenHoldRequested = ""
+        _settleSinceMs = 0
+        autoEngageCounting = false
+        autoEngageProgress = 0
+        autoEngageSecondsRemaining = 0
+    }
+
+    function _publishAutoEngageVisual() {
+        if (!_holdThenEngageArmed || _holdThenEngageSeconds < 0) {
+            autoEngageCounting = false
+            autoEngageProgress = 0
+            autoEngageSecondsRemaining = 0
+            return
+        }
+        if (_autoEngageComplete) {
+            autoEngageCounting = true
+            autoEngageProgress = 1
+            autoEngageSecondsRemaining = 0
+            return
+        }
+        if (!_holdThenEngageLatched || _holdThenEngageSinceMs === 0) {
+            autoEngageCounting = false
+            autoEngageProgress = 0
+            autoEngageSecondsRemaining = _holdThenEngageSeconds
+            return
+        }
+        var totalMs = _holdThenEngageSeconds * 1000
+        var elapsed = Math.max(0, _nowMs() - _holdThenEngageSinceMs)
+        var remainingMs = Math.max(0, totalMs - elapsed)
+        autoEngageCounting = true
+        autoEngageProgress = totalMs <= 0 ? 1 : Math.min(1, elapsed / totalMs)
+        autoEngageSecondsRemaining = Math.ceil(remainingMs / 1000)
     }
 
     function _armHoldThenEngage(seconds) {
@@ -220,67 +255,52 @@ Item {
         _holdThenEngageArmed = true
     }
 
-    function _commandEngagement() {
-        var vehicle = _activeVehicle
-        _clearHoldThenEngage()
-        if (!vehicle) {
-            return
-        }
-        // Dropper: stop the bridge orbit so it does not immediately override the mode change.
-        if (!_isDagger) {
-            vehicle.sendCommand(_bridgeComponentId, _cmdStandoffActivate, true,
-                                0, 0, 0, 0, 0, 0, 0)
-        }
-        // Same path as the Engage button: arm the abort destination, then set Engagement.
-        if (engagementController) {
-            engagementController.engage()
-        } else {
-            vehicle.flightMode = qsTr("Engagement")
-        }
-        // Keep the committed target, ring and slot on the map. Engagement does not clear them.
-    }
-
-    // Dagger arrival is the existing holding flag (firmware switched Standoff -> Hold on the slot).
-    // Dropper has no such mode transition, so arrival is the slot capture tolerance; Hold is
-    // commanded then, and the countdown runs from that moment.
+    // Visual countdown only. Firmware switches to Engagement after STDF_ENG_TMR; the GCS
+    // must not command Hold or Engagement here. The bar starts once the vehicle has reached
+    // the slot (Hold on the slot, or settled in Standoff within the capture tolerance).
     function _evaluateHoldThenEngage() {
         if (!_holdThenEngageArmed || !_standoffActive || !_activeVehicle) {
             return
         }
-
-        if (_isDagger) {
-            // Count the operator's seconds from the moment the vehicle is in Hold on the slot.
-            // Do not wait for the map-icon dwell; that would hold longer than requested.
-            if (_holdThenEngageLatched && !_isHoldMode()) {
+        if (_autoEngageComplete) {
+            if (!_withinTolerance() || (!_isHoldMode() && vehicleMode !== "Standoff")) {
                 _clearHoldThenEngage()
-                return
+            } else {
+                _publishAutoEngageVisual()
             }
-            if (!_holdArmed || !_isHoldMode() || !_withinTolerance()) {
-                _holdThenEngageSinceMs = 0
-                return
-            }
-        } else if (!_withinTolerance()) {
+            return
+        }
+
+        var onSlot = _withinTolerance() && (_isHoldMode() || vehicleMode === "Standoff")
+        if (!onSlot) {
+            _holdThenEngageLatched = false
             _holdThenEngageSinceMs = 0
-            _holdCommanded = false
+            _settleSinceMs = 0
+            _publishAutoEngageVisual()
             return
-        } else if (!_holdCommanded) {
-            _modeWhenHoldRequested = vehicleMode
-            _holdCommanded = true
-            if (!_isHoldMode()) {
-                _activeVehicle.flightMode = "Hold"
+        }
+
+        // Hold on the slot is the firmware arrival signal: start immediately.
+        // Still in Standoff: wait out the capture dwell so a fly-through does not start the bar.
+        if (!_isHoldMode()) {
+            var now = _nowMs()
+            if (_settleSinceMs === 0) {
+                _settleSinceMs = now
             }
-        } else if (!_isHoldMode() && vehicleMode !== _modeWhenHoldRequested && vehicleMode !== "") {
-            _clearHoldThenEngage()
-            return
+            if (now - _settleSinceMs < Number(_flyViewSettings().standoffHoldDwellTime.rawValue) * 1000) {
+                _publishAutoEngageVisual()
+                return
+            }
         }
 
         _holdThenEngageLatched = true
         if (_holdThenEngageSinceMs === 0) {
             _holdThenEngageSinceMs = _nowMs()
         }
-        if (_nowMs() - _holdThenEngageSinceMs >= _holdThenEngageSeconds * 1000) {
-            _commandEngagement()
+        if (_holdThenEngageSeconds <= 0 || _nowMs() - _holdThenEngageSinceMs >= _holdThenEngageSeconds * 1000) {
+            _autoEngageComplete = true
         }
+        _publishAutoEngageVisual()
     }
 
     // Firmware messages received within the window before `nowMs`, oldest first.
@@ -342,7 +362,7 @@ Item {
     }
 
     Timer {
-        interval:   500
+        interval:   root._holdThenEngageArmed ? 100 : 500
         repeat:     true
         running:    root._standoffActive && (root._isDagger || root._holdThenEngageArmed)
         onTriggered: {
@@ -438,8 +458,9 @@ Item {
     // distance check). On a false return NOTHING is mutated.
     // Dagger: the standoff only becomes active (standoffAccepted) after the vehicle's ACK.
     // Dropper: the bridge contract has no per-command ACK handling here, so it is active on send.
-    // holdSeconds: whole seconds to remain in Hold after the vehicle reaches the standoff
-    // point, then Engagement. Omit it, or pass a negative value, to leave this off.
+    // holdSeconds: whole seconds the firmware should station-keep after reaching the slot
+    // before it enters Engagement (STDF_ENG_TMR). Omit it, or pass a negative value, to leave
+    // auto-engage off. The GCS does not change flight mode for this option.
     function beginStandoff(distanceMeters, heightMeters, speed, direction, targetCoordinate, holdSeconds) {
         if (!_activeVehicle || awaitingAck) {
             return false

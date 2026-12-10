@@ -21,6 +21,20 @@ Item {
     readonly property bool _is3DMode:       QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D
     readonly property bool _keepSceneAlive: QGroundControl.settingsManager.viewer3DSettings.keepSceneAlive.rawValue
 
+    // STRATUM: 2D/3D is hidden. If a previous session left the view in 3D, return to the map
+    // so there is no way to stay there without the toggle.
+    Connections {
+        target: QGCViewer3DManager
+        function onDisplayModeChanged() {
+            if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D)
+                QGCViewer3DManager.setDisplayMode(QGCViewer3DManager.Map)
+        }
+        Component.onCompleted: {
+            if (QGCViewer3DManager.displayMode === QGCViewer3DManager.View3D)
+                QGCViewer3DManager.setDisplayMode(QGCViewer3DManager.Map)
+        }
+    }
+
     // STRATUM: active vehicle profile (1 = Dropper, 2 = Dagger). Gates profile-specific UI
     // such as the on-video camera-control overlays.
     readonly property bool _stratumIsDropper: QGroundControl.settingsManager.appSettings.stratumProfile.rawValue === 1
