@@ -73,6 +73,9 @@ public:
     static constexpr const char* videoSourceYuneecMantisG     = QT_TRANSLATE_NOOP("VideoSettings", "Yuneec Mantis G");
     static constexpr const char* videoSourceHerelinkAirUnit   = QT_TRANSLATE_NOOP("VideoSettings", "Herelink AirUnit");
     static constexpr const char* videoSourceHerelinkHotspot   = QT_TRANSLATE_NOOP("VideoSettings", "Herelink Hotspot");
+    // KAN-61: kept in the RTSP URL field after disconnect. Not a camera address.
+    // An empty URL makes streamConfigured() false, which hides full view.
+    static constexpr const char* disconnectedRtspPlaceholder  = "rtsp";
 
 signals:
     void streamConfiguredChanged    (bool configured);
