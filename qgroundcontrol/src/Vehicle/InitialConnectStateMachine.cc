@@ -14,6 +14,7 @@
 #include "QGCLoggingCategory.h"
 #include "SettingsManager.h"
 #include "MavlinkSettings.h"
+#include "LinkManager.h"
 
 #include <QtCore/QTimer>
 #include <cstring>
@@ -384,6 +385,12 @@ void InitialConnectStateMachine::_handleAutopilotVersionSuccess(const mavlink_me
             Vehicle* incompatibleVehicle = vehicle();
             qCWarning(InitialConnectStateMachineLog)
                 << "Disconnecting vehicle with incompatible STRATUM firmware:" << incompatibleVehicle->id();
+            // KAN-62: closeVehicle() alone leaves the UDP link up, so the next heartbeat
+            // creates another vehicle and the warning repeats. Disconnect the link once.
+            // suppressAutoReconnect stays set until the operator presses Connect again.
+            if (const SharedLinkInterfacePtr link = incompatibleVehicle->vehicleLinkManager()->primaryLink().lock()) {
+                LinkManager::instance()->disconnectLink(link.get());
+            }
             QTimer::singleShot(0, incompatibleVehicle, [incompatibleVehicle]() {
                 incompatibleVehicle->closeVehicle();
             });
@@ -408,6 +415,9 @@ void InitialConnectStateMachine::_handleAutopilotVersionFailure()
     if (vehicle()->px4Firmware()) {
         if (!vehicle()->checkStratumCustomVersionAgainstAdminFloor(tr("Vehicle connect"))) {
             Vehicle* incompatibleVehicle = vehicle();
+            if (const SharedLinkInterfacePtr link = incompatibleVehicle->vehicleLinkManager()->primaryLink().lock()) {
+                LinkManager::instance()->disconnectLink(link.get());
+            }
             QTimer::singleShot(0, incompatibleVehicle, [incompatibleVehicle]() {
                 incompatibleVehicle->closeVehicle();
             });

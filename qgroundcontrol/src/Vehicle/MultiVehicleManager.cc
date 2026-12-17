@@ -66,6 +66,12 @@ void MultiVehicleManager::init()
 
 void MultiVehicleManager::_vehicleHeartbeatInfo(LinkInterface* link, int vehicleId, int componentId, int vehicleFirmwareType, int vehicleType)
 {
+    // KAN-62: a firmware mismatch disconnects the link and sets this until the operator
+    // connects again. Ignore heartbeats that are already queued, so the warning is not repeated.
+    if (link && link->linkConfiguration() && link->linkConfiguration()->suppressAutoReconnect()) {
+        return;
+    }
+
     if (componentId != MAV_COMP_ID_AUTOPILOT1) {
         // Don't create vehicles for components other than the autopilot
         qCDebug(MultiVehicleManagerLog) << "Ignoring heartbeat from unknown component port:vehicleId:componentId:fwType:vehicleType"
