@@ -23,9 +23,9 @@
         {
             "name": "rtspUrl",
             "shortDesc": "Network address for RTSP video stream (e.g. rtsp://192.168.42.1:554/live).",
-            "longDesc": "RTSP url address and port to bind to for video stream. Example: rtsp://192.168.42.1:554/live",
+            "longDesc": "RTSP url address and port to bind to for video stream. Example: rtsp://192.168.42.1:554/live. STRATUM leaves this as \"rtsp\" when no vehicle camera URL is applied, so the preview can still open full view.",
             "type": "string",
-            "default": "",
+            "default": "rtsp",
             "label": "RTSP URL",
             "keywords": "rtsp,video url,stream url"
         },
