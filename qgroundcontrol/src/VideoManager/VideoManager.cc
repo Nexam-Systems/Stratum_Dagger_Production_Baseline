@@ -1933,7 +1933,8 @@ void VideoManager::_removeDeviceSigningKeys()
 
 // STRATUM KAN-40: undo what Connect applied for an asset's camera — clear the Dagger C12 TV/IR
 // RTSP URLs and put the C12 control host back to its default. If the live stream URL still
-// points at one of the cleared feeds, clear it too so the stream stops.
+// points at one of the cleared feeds, replace it with the KAN-61 placeholder. An empty URL
+// makes the preview unconfigurable; "rtsp" is not a camera address, but it keeps full view usable.
 void VideoManager::clearDeviceCamera()
 {
     if (!_videoSettings) {
@@ -1949,7 +1950,7 @@ void VideoManager::clearDeviceCamera()
     _videoSettings->daggerC12Host()->setRawValue(_videoSettings->daggerC12Host()->rawDefaultValue());
 
     if (!liveUrl.isEmpty() && (liveUrl == tvUrl || liveUrl == irUrl)) {
-        _videoSettings->rtspUrl()->setRawValue(_videoSettings->rtspUrl()->rawDefaultValue());
+        _videoSettings->rtspUrl()->setRawValue(QString::fromLatin1(VideoSettings::disconnectedRtspPlaceholder));
     }
 }
 

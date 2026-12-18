@@ -18,6 +18,11 @@
 #include <limits>
 
 #include "QGCNetworkHelper.h"
+#include "QGeoFileTileCacheQGC.h"
+
+#include <QtCore/QFile>
+#include <QtSql/QSqlDatabase>
+#include <QtSql/QSqlQuery>
 
 QGC_LOGGING_CATEGORY(TerrainTileManagerLog, "Terrain.TerrainTileManager")
 
@@ -99,6 +104,83 @@ bool TerrainTileManager::getAltitudesForCoordinates(const QList<QGeoCoordinate> 
     }
 
     return true;
+}
+
+bool TerrainTileManager::cachedElevation(const QGeoCoordinate &coordinate, double &elevation)
+{
+    elevation = qQNaN();
+    if (!coordinate.isValid()) {
+        return false;
+    }
+
+    const QString elevationProviderName = SettingsManager::instance()->flightMapSettings()->elevationMapProvider()->rawValue().toString();
+    const SharedMapProvider provider = UrlFactory::getMapProviderFromProviderType(elevationProviderName);
+    if (!provider) {
+        return false;
+    }
+    const QString tileHash = UrlFactory::getTileHash(
+        provider->getMapName(),
+        provider->long2tileX(coordinate.longitude(), 1),
+        provider->lat2tileY(coordinate.latitude(), 1),
+        1);
+
+    if (TerrainTile *const tile = _getCachedTile(tileHash)) {
+        elevation = tile->elevation(coordinate);
+        return !qIsNaN(elevation);
+    }
+
+    const QString dbPath = QGeoFileTileCacheQGC::getDatabaseFilePath();
+    if (dbPath.isEmpty() || !QFile::exists(dbPath)) {
+        qCWarning(TerrainTileManagerLog) << "Offline elevation database is not available:" << dbPath;
+        return false;
+    }
+
+    const QString connectionName = QStringLiteral("StandoffElevationRead");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(dbPath);
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1000"));
+        if (!db.open()) {
+            qCWarning(TerrainTileManagerLog) << "Could not open offline elevation database" << dbPath;
+        } else {
+            const int tileX = provider->long2tileX(coordinate.longitude(), 1);
+            const int tileY = provider->lat2tileY(coordinate.latitude(), 1);
+            const QString tileSuffix = QString::asprintf("%08d%08d%03d", tileX, tileY, 1);
+            QByteArray blob;
+            QSqlQuery exact(db);
+            exact.prepare(QStringLiteral("SELECT tile FROM Tiles WHERE hash = ?"));
+            exact.addBindValue(tileHash);
+            if (exact.exec() && exact.next()) {
+                blob = exact.value(0).toByteArray();
+            } else {
+                // Imported sets can store a different provider id in the hash prefix.
+                // Copernicus elevation tiles are a fixed ~2786-byte blob, so ignore imagery.
+                QSqlQuery suffix(db);
+                suffix.prepare(QStringLiteral(
+                    "SELECT tile FROM Tiles WHERE hash LIKE ? AND length(tile) BETWEEN 2700 AND 2900 LIMIT 1"));
+                suffix.addBindValue(QStringLiteral("%") + tileSuffix);
+                if (suffix.exec() && suffix.next()) {
+                    blob = suffix.value(0).toByteArray();
+                }
+            }
+            if (!blob.isEmpty()) {
+                TerrainTile parsed(blob);
+                if (parsed.isValid()) {
+                    elevation = parsed.elevation(coordinate);
+                    if (!qIsNaN(elevation)) {
+                        _cacheTile(blob, tileHash);
+                    }
+                } else {
+                    qCWarning(TerrainTileManagerLog) << "Offline elevation tile is unreadable, hash" << tileHash;
+                }
+            } else {
+                qCWarning(TerrainTileManagerLog) << "No offline elevation tile for" << coordinate << "hash" << tileHash;
+            }
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return !qIsNaN(elevation);
 }
 
 void TerrainTileManager::addCoordinateQuery(TerrainQueryInterface *terrainQueryInterface, const QList<QGeoCoordinate> &coordinates)
@@ -330,6 +412,12 @@ void TerrainTileManager::_terrainDone()
     qCDebug(TerrainTileManagerLog) << "Received some bytes of terrain data:" << responseBytes.size();
 
     _cacheTile(responseBytes, hash);
+    if (!_getCachedTile(hash)) {
+        qCWarning(TerrainTileManagerLog) << "Elevation tile could not be read, hash" << hash;
+        _recordFailedTile(hash);
+        _tileFailed();
+        return;
+    }
 
     for (qsizetype i = _requestQueue.count() - 1; i >= 0; i--) {
         bool error;

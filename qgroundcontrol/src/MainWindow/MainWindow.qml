@@ -583,19 +583,36 @@ ApplicationWindow {
     //-------------------------------------------------------------------------
     //-- Critical Vehicle Message Popup
 
+    // KAN-62: warnings that must stay in the Arm/Disarm message box after the
+    // vehicle is disconnected. Newest first, capped so a repeated warning cannot fill it.
+    property string criticalWarningLog: ""
+
+    function _rememberCriticalWarning(message) {
+        if (!message || message.length === 0) {
+            return
+        }
+        var lines = criticalWarningLog.length ? criticalWarningLog.split("\n") : []
+        if (lines.length > 0 && lines[0] === message) {
+            return
+        }
+        lines.unshift(message)
+        if (lines.length > 8) {
+            lines = lines.slice(0, 8)
+        }
+        criticalWarningLog = lines.join("\n")
+    }
+
     function showCriticalVehicleMessage(message) {
+        _rememberCriticalWarning(message)
         if (suppressCriticalVehicleMessages) {
             return
         }
-        if (criticalVehicleMessagePopup.visible || QGroundControl.videoManager.fullScreen) {
-            // We received additional warning message while an older warning message was still displayed.
-            // When the user close the older one drop the message indicator tool so they can see the rest of them.
-            criticalVehicleMessagePopup.additionalCriticalMessagesReceived = true
-        } else {
-            criticalVehicleMessagePopup.criticalVehicleMessage      = message
-            criticalVehicleMessagePopup.additionalCriticalMessagesReceived = false
-            criticalVehicleMessagePopup.open()
-        }
+        // Non-blocking. A newer warning replaces the text and restarts the dismiss timer.
+        // Shown in full screen as well: a critical flight is when the operator still needs it.
+        criticalVehicleMessagePopup.criticalVehicleMessage = message
+        criticalVehicleMessagePopup.additionalCriticalMessagesReceived = false
+        criticalVehicleMessagePopup.open()
+        criticalMessageDismissTimer.restart()
     }
 
     Popup {
@@ -605,7 +622,7 @@ ApplicationWindow {
         width:              mainWindow.width  * 0.55
         height:             criticalVehicleMessageText.contentHeight + ScreenTools.defaultFontPixelHeight * 2
         modal:              false
-        focus:              true
+        focus:              false
 
         property alias  criticalVehicleMessage:             criticalVehicleMessageText.text
         property bool   additionalCriticalMessagesReceived: false
@@ -673,9 +690,16 @@ ApplicationWindow {
             textFormat:         TextEdit.RichText
         }
 
+        Timer {
+            id: criticalMessageDismissTimer
+            interval: 8000
+            onTriggered: criticalVehicleMessagePopup.close()
+        }
+
         MouseArea {
             anchors.fill: parent
             onClicked: {
+                criticalMessageDismissTimer.stop()
                 criticalVehicleMessagePopup.close()
                 if (criticalVehicleMessagePopup.additionalCriticalMessagesReceived) {
                     criticalVehicleMessagePopup.additionalCriticalMessagesReceived = false;
