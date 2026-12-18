@@ -4,6 +4,7 @@
 #include "FlyViewSettings.h"
 #include "QGCGeo.h"
 #include "SettingsManager.h"
+#include "TerrainQuery.h"
 
 #include <cmath>
 #include <initializer_list>
@@ -203,3 +204,52 @@ double StandoffGeometry::maxDistance() const    { return limitValue(flyViewSetti
 double StandoffGeometry::minHeight() const      { return limitValue(flyViewSettings()->standoffMinHeight()); }
 double StandoffGeometry::maxHeight() const      { return limitValue(flyViewSettings()->standoffMaxHeight()); }
 double StandoffGeometry::linkRangeLimit() const { return limitValue(flyViewSettings()->standoffLinkRangeLimit()); }
+
+void StandoffGeometry::requestTargetElevation(double latitude, double longitude)
+{
+    const int generation = ++_elevationGeneration;
+
+    auto finish = [this](bool pending, bool failed) {
+        if (_elevationPending == pending && _elevationFailed == failed) {
+            return;
+        }
+        _elevationPending = pending;
+        _elevationFailed = failed;
+        emit changed();
+    };
+
+    if (!std::isfinite(latitude) || !std::isfinite(longitude)
+        || std::fabs(latitude) > 90.0 || std::fabs(longitude) > 180.0) {
+        finish(false, true);
+        return;
+    }
+
+    finish(true, false);
+
+    // Same path mission items use: TerrainTileManager reads the imported Copernicus
+    // tiles (zoom 1, .01 deg squares) from the offline map database.
+    auto *query = new TerrainAtCoordinateQuery(true /* autoDelete */);
+    connect(query, &TerrainAtCoordinateQuery::terrainDataReceived, this,
+            [this, generation, latitude, longitude](bool success, const QList<double> &heights) {
+        if (generation != _elevationGeneration) {
+            return;
+        }
+        const bool haveHeight = success && !heights.isEmpty() && std::isfinite(heights.first());
+        _elevationPending = false;
+        _elevationFailed = !haveHeight;
+        emit changed();
+        if (haveHeight) {
+            emit targetElevationFound(latitude, longitude, heights.first());
+        }
+    });
+    query->requestData({QGeoCoordinate(latitude, longitude)});
+}
+
+double StandoffGeometry::commandedHeightAboveHome(double homeAltitudeAmsl) const
+{
+    if (!std::isfinite(_height) || !std::isfinite(_targetAltitude) || !std::isfinite(homeAltitudeAmsl)) {
+        return qQNaN();
+    }
+    // Vehicle AMSL = home AMSL + commanded height. Desired AMSL = target AMSL + H.
+    return _height + (_targetAltitude - homeAltitudeAmsl);
+}

@@ -16,4 +16,5 @@ private slots:
     void _changedSignal_test();
     void _slotUnavailableWithoutTarget_test();
     void _ringPath_test();
+    void _commandedHeightUsesTargetElevation_test();
 };

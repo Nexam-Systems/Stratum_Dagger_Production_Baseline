@@ -483,7 +483,9 @@ Item {
         }
 
         if (_isDagger) {
-            // Dagger path: hand PX4 the TARGET point + geometry. guidedModeStandoff
+            // Dagger path: hand PX4 the TARGET point + geometry. heightMeters is height
+            // above home, already adjusted for the target elevation by the panel.
+            // guidedModeStandoff
             // range-checks against flyViewSettings.maxGoToLocationDistance and returns
             // false (with a toast) when the hold point is too far from the aircraft.
             // direction is already a compass bearing in degrees (0=N, clockwise); normalise to [0,360).

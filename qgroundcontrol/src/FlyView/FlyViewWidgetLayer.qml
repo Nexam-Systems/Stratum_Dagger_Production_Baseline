@@ -560,6 +560,14 @@ Item {
             height:          parseFloat(standoffHeightField.text)
             direction:       parseFloat(standoffDirectionField.text)
             gcsCoordinate:   QGroundControl.qgcPositionManger.gcsPosition
+            function onTargetElevationFound(latitude, longitude, amslMeters) {
+                var current = standoffPanel._targetFromFields()
+                if (!current.isValid)
+                    return
+                if (Math.abs(current.latitude - latitude) > 1e-7 || Math.abs(current.longitude - longitude) > 1e-7)
+                    return
+                standoffAltitudeField.text = amslMeters.toFixed(0)
+            }
         }
         // Set Standoff is blocked until altitude, distance, height and direction are valid.
         // The link-range warning is deliberately NOT part of this: it never blocks the command.
@@ -616,9 +624,44 @@ Item {
         // STRATUM: single writer of the map's interim (blue) target marker. Runs on
         // every lat/lon edit - map picks land here too, since a pick writes the same
         // fields. An invalid pair clears the marker rather than leaving it stale.
+
+        // Last lat/lon we asked the offline elevation tiles about. A new point clears AMSL
+        // so a previous point's elevation cannot be sent for the new one.
+        property string _elevationKey: ""
+
+        readonly property bool _isDagger: QGroundControl.settingsManager.appSettings.stratumProfile.rawValue === 2
+        readonly property real _homeAltitudeAmsl: {
+            if (!_activeVehicle || _activeVehicle.homePositionState !== Vehicle.HomePositionConfirmed)
+                return NaN
+            var alt = _activeVehicle.homePosition.altitude
+            return isFinite(alt) ? alt : NaN
+        }
+        readonly property real _commandedHeight: {
+            // Read the notifying inputs so this updates when elevation or H changes.
+            var _deps = standoffGeometry.targetAltitude + standoffGeometry.height
+            return standoffGeometry.commandedHeightAboveHome(_homeAltitudeAmsl)
+        }
+        readonly property bool _heightReady: !_isDagger || isFinite(_commandedHeight)
+
+        function _refreshTargetElevation() {
+            var coordinate = _targetFromFields()
+            if (!coordinate.isValid) {
+                _elevationKey = ""
+                standoffAltitudeField.text = ""
+                return
+            }
+            var key = coordinate.latitude.toFixed(7) + "," + coordinate.longitude.toFixed(7)
+            if (key === _elevationKey)
+                return
+            _elevationKey = key
+            standoffAltitudeField.text = ""
+            standoffGeometry.requestTargetElevation(coordinate.latitude, coordinate.longitude)
+        }
+
         function _updatePending() {
             // A fresh target edit clears any prior AOP rejection.
             _aopReject = false
+            _refreshTargetElevation()
             if (!mapControl) {
                 return
             }
@@ -719,9 +762,24 @@ Item {
                 inputMethodHints:      Qt.ImhFormattedNumbersOnly
                 onTextChanged:         standoffPanel._inputEdited()
             }
+            QGCLabel {
+                Layout.columnSpan:   2
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 34
+                visible:             standoffGeometry.elevationPending
+                wrapMode:            Text.WordWrap
+                text:                qsTr("Reading elevation for this point…")
+            }
+            QGCLabel {
+                Layout.columnSpan:   2
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 34
+                visible:             standoffGeometry.elevationFailed && standoffGeometry.altitudeError !== ""
+                color:               qgcPal.lightTheme ? qgcPal.colorYellow : "#F2C200"
+                wrapMode:            Text.WordWrap
+                text:                qsTr("No offline elevation for this point. Enter Altitude (AMSL).")
+            }
 
-            // STRATUM: raw metres / km-h to match the web UI standoff contract exactly
-            // (the values are sent verbatim to the bridge in cmd 31010).
+            // STRATUM: raw metres / km-h. Dropper sends these verbatim to the bridge.
+            // Dagger sends height above home, calculated from this height and the elevations.
             QGCLabel { text: qsTr("Distance") }
             QGCTextField {
                 id:                    standoffDistanceField
@@ -886,6 +944,21 @@ Item {
                 color:              qgcPal.lightTheme ? qgcPal.colorYellow : "#F2C200"
                 text:               qsTr("No vehicle connected.")
             }
+            QGCLabel {
+                Layout.columnSpan:   2
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 34
+                visible:             _activeVehicle && standoffPanel._isDagger && !isFinite(standoffPanel._homeAltitudeAmsl)
+                color:               qgcPal.lightTheme ? qgcPal.colorYellow : "#F2C200"
+                wrapMode:            Text.WordWrap
+                text:                qsTr("Home altitude is not known yet. Standoff height cannot be calculated until the vehicle reports home.")
+            }
+            QGCLabel {
+                Layout.columnSpan:   2
+                Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 34
+                visible:             standoffPanel._isDagger && isFinite(standoffPanel._commandedHeight)
+                wrapMode:            Text.WordWrap
+                text:                qsTr("Commanded height above home: %1 m").arg(standoffPanel._commandedHeight.toFixed(0))
+            }
 
             // STRATUM: AOP rejection — the standoff target must lie inside the defined
             // Area of Operations (mirrors the web UI's isInsideAOP check).
@@ -934,6 +1007,7 @@ Item {
                     holdDuration: 1000
                     primary:    true
                     enabled:    standoffPanel._coordValid && !standoffPanel._aopReject && standoffPanel._inputsValid && _activeVehicle !== null
+                                && standoffPanel._heightReady
                                 && !(mapControl && mapControl.standoffCmdController.awaitingAck)
                     onHeld: {
                         if (!standoffPanel._inputsValid) {
@@ -941,6 +1015,15 @@ Item {
                         }
                         var distance  = parseFloat(standoffDistanceField.text)
                         var height    = parseFloat(standoffHeightField.text)
+                        // Dagger/PX4 adds home AMSL to the commanded height. Send H adjusted by
+                        // (target elevation - home elevation) so the vehicle is actually H above
+                        // the target, not H above the launch point. Dropper's bridge contract
+                        // already takes height above the target, so that path is left unchanged.
+                        if (standoffPanel._isDagger) {
+                            if (!isFinite(standoffPanel._commandedHeight))
+                                return
+                            height = standoffPanel._commandedHeight
+                        }
                         var speed     = parseFloat(standoffSpeedField.text)
                         var direction = parseFloat(standoffDirectionField.text)   // compass bearing deg, 0=N clockwise
                         if (isNaN(distance) || distance <= 0) { distance = 0 }

@@ -15,8 +15,9 @@
 ///   H = height of the slot ABOVE THE TARGET [m]
 ///   θ = true bearing target -> slot [deg, 0 <= θ < 360]
 /// The slot is the WGS-84 geodesic point at distance R / bearing θ from the target, at
-/// altitude (target AMSL + H). Target and home are assumed to be at the same level, so H is
-/// sent to the vehicle exactly as entered (unchanged from the existing standoff command).
+/// altitude (target AMSL + H). The PX4 command is not H: it is height above home, so the
+/// sent value is H + (target AMSL - home AMSL). Target AMSL comes from the offline elevation
+/// tiles (Copernicus) when a point is picked, and can still be typed if that lookup fails.
 ///
 /// Unset numeric inputs are NaN. Every property shares the single changed() notify signal.
 /// Limits come from FlyViewSettings (standoffMin/MaxDistance, standoffMin/MaxHeight,
@@ -57,6 +58,11 @@ class StandoffGeometry : public QObject
     Q_PROPERTY(double         minHeight        READ minHeight        NOTIFY changed)
     Q_PROPERTY(double         maxHeight        READ maxHeight        NOTIFY changed)
     Q_PROPERTY(double         linkRangeLimit   READ linkRangeLimit   NOTIFY changed)
+
+    // Offline elevation lookup for the current target lat/lon. Pending/failed are cleared
+    // by the next requestTargetElevation() call.
+    Q_PROPERTY(bool           elevationPending READ elevationPending NOTIFY changed)
+    Q_PROPERTY(bool           elevationFailed  READ elevationFailed  NOTIFY changed)
 
 public:
     static constexpr double kDefaultDistance = 100.0;   ///< default R [m]
@@ -101,8 +107,22 @@ public:
     double maxHeight() const;
     double linkRangeLimit() const;
 
+    bool elevationPending() const { return _elevationPending; }
+    bool elevationFailed() const  { return _elevationFailed; }
+
+    /// Read AMSL from the offline Copernicus elevation tiles for this lat/lon.
+    /// Result is targetElevationFound(latitude, longitude, amslMeters). A later request
+    /// invalidates an in-flight result.
+    Q_INVOKABLE void requestTargetElevation(double latitude, double longitude);
+
+    /// Height to send on the PX4 standoff command (MAV_FRAME_GLOBAL_RELATIVE_ALT).
+    /// PX4 adds home AMSL, so this is H + (target AMSL - home AMSL). NaN if any input
+    /// is missing — callers must not substitute H.
+    Q_INVOKABLE double commandedHeightAboveHome(double homeAltitudeAmsl) const;
+
 signals:
     void changed();
+    void targetElevationFound(double latitude, double longitude, double amslMeters);
 
 private:
     void _setValue(double &member, double value);
@@ -115,4 +135,7 @@ private:
     double         _height          = kDefaultHeight;
     double         _direction       = 0.0;
     QGeoCoordinate _gcsCoordinate;
+    bool           _elevationPending = false;
+    bool           _elevationFailed  = false;
+    int            _elevationGeneration = 0;
 };

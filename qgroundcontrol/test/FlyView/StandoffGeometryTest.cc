@@ -91,6 +91,26 @@ void StandoffGeometryTest::_slotAltitudeAndSlantRange_test()
     QVERIFY(geometry.slotCoordinate().isValid());
 }
 
+void StandoffGeometryTest::_commandedHeightUsesTargetElevation_test()
+{
+    useDefaultLimits();
+
+    StandoffGeometry geometry;
+    setTarget(geometry, 25.99, 63.05, 250.0);
+    geometry.setHeight(100.0);
+
+    // Home 200 m AMSL, target 250 m AMSL, 100 m above the target -> 150 m above home.
+    QCOMPARE(geometry.commandedHeightAboveHome(200.0), 150.0);
+    // Same elevation as home: the commanded height is H unchanged.
+    QCOMPARE(geometry.commandedHeightAboveHome(250.0), 100.0);
+    // Target below home.
+    QCOMPARE(geometry.commandedHeightAboveHome(400.0), -50.0);
+
+    QVERIFY(std::isnan(geometry.commandedHeightAboveHome(qQNaN())));
+    geometry.setTargetAltitude(qQNaN());
+    QVERIFY(std::isnan(geometry.commandedHeightAboveHome(200.0)));
+}
+
 void StandoffGeometryTest::_slotRoundTrip_test()
 {
     useDefaultLimits();
