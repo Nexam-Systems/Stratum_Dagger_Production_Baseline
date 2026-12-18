@@ -2519,7 +2519,7 @@ bool Vehicle::checkPx4VersionAgainstAdminFloor(const QString& context) const
         return true;
     }
     if (_firmwareMajorVersion < 0) {
-        const QString reason = tr("Base firmware version not compatible");
+        const QString reason = tr("Base firmware version not compatible. Vehicle disconnected.");
         qCWarning(VehicleLog).noquote() << "STRATUM base firmware version check:" << reason;
         if (strict) {
             const QString displayText = reason;
@@ -2530,7 +2530,7 @@ bool Vehicle::checkPx4VersionAgainstAdminFloor(const QString& context) const
                     displayText.toHtmlEscaped(),
                     QString());
             }
-            QGC::showAppMessage(displayText);
+            QGC::showCriticalVehicleMessage(displayText);
         }
         return false;
     }
@@ -2543,7 +2543,7 @@ bool Vehicle::checkPx4VersionAgainstAdminFloor(const QString& context) const
         return true;
     }
 
-    const QString reason = tr("Base firmware version not compatible");
+    const QString reason = tr("Base firmware version not compatible. Vehicle disconnected.");
     qCWarning(VehicleLog).noquote() << "STRATUM base firmware version check:" << reason
                                     << "reported:" << _firmwareMajorVersion << _firmwareMinorVersion << _firmwarePatchVersion
                                     << "required:" << requiredMajor << requiredMinor << requiredPatch
@@ -2560,7 +2560,7 @@ bool Vehicle::checkPx4VersionAgainstAdminFloor(const QString& context) const
             displayText.toHtmlEscaped(),
             QString());
     }
-    QGC::showAppMessage(displayText);
+    QGC::showCriticalVehicleMessage(displayText);
     return false;
 }
 
@@ -2595,7 +2595,7 @@ bool Vehicle::checkStratumCustomVersionAgainstAdminFloor(const QString& context)
 
     qCWarning(VehicleLog).noquote() << "STRATUM custom version check:" << reason;
     if (strict) {
-        const QString displayText = tr("NX firmware version not compatible");
+        const QString displayText = tr("NX firmware version not compatible. Vehicle disconnected.");
         if (m_statusTextHandler) {
             m_statusTextHandler->handleHTMLEscapedTextMessage(
                 MAV_COMP_ID_MISSIONPLANNER,
@@ -2603,7 +2603,7 @@ bool Vehicle::checkStratumCustomVersionAgainstAdminFloor(const QString& context)
                 displayText.toHtmlEscaped(),
                 QString());
         }
-        QGC::showAppMessage(displayText);
+        QGC::showCriticalVehicleMessage(displayText);
     }
     return false;
 }

@@ -662,6 +662,13 @@ Item {
                 SettingsGroupLayout {
                     heading: qsTr("Vehicle Messages")
 
+                    QGCLabel {
+                        Layout.fillWidth: true
+                        wrapMode:         Text.WordWrap
+                        color:            qgcPal.warningText
+                        visible:          mainWindow.criticalWarningLog.length > 0
+                        text:             mainWindow.criticalWarningLog
+                    }
                     Loader {
                         id:              stateMsgLoader
                         active:          !!root.vehicle
