@@ -412,7 +412,7 @@ QGCPopupDialog {
             QGCLabel {
                 Layout.maximumWidth: ScreenTools.defaultFontPixelWidth * 58
                 wrapMode:            Text.WordWrap
-                text:                qsTr("Addresses used to poll the radios over Telnet for the UL/DL SNR readout on the top status bar. The ground radio reports downlink SNR; the air radio (reached across the RF link) reports uplink SNR. Changes reconnect immediately.")
+                text:                qsTr("Addresses used to poll the radios over Telnet for the UL/DL SNR readout on the top status bar. The ground radio reports downlink SNR; the air radio (reached across the RF link) reports uplink SNR. Connecting a vehicle sets the air radio IP to that vehicle's IP and does not change the Telnet port. The air radio IP stays editable if you need to override it. Changes reconnect immediately.")
             }
 
             Rectangle {

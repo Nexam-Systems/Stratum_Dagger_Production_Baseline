@@ -116,7 +116,9 @@ void VideoSettings::_setDefaults()
     if (_noVideo) {
         _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(videoSourceNoVideo);
     } else {
-        _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(videoDisabled);
+        // KAN-61: operators cannot change Video settings. The source must already
+        // be RTSP or the URL written on Connect never opens the camera feed.
+        _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(videoSourceRTSP);
     }
 }
 
@@ -134,13 +136,15 @@ DECLARE_SETTINGSFACT_NO_FUNC(VideoSettings, videoSource)
 {
     if (!_videoSourceFact) {
         _videoSourceFact = _createSettingsFact(videoSourceName);
-        //-- Check for sources no longer available
-        if(!_videoSourceFact->enumValues().contains(_videoSourceFact->rawValue().toString())) {
-            if (_noVideo) {
+        // KAN-61: a saved UDP/disabled/other source is not usable. Operators cannot
+        // open Video settings to switch it, so an existing non-RTSP value is corrected
+        // here. Unknown sources still fall back when this build has no video.
+        if (_noVideo) {
+            if (!_videoSourceFact->enumValues().contains(_videoSourceFact->rawValue().toString())) {
                 _videoSourceFact->setRawValue(videoSourceNoVideo);
-            } else {
-                _videoSourceFact->setRawValue(videoDisabled);
             }
+        } else if (_videoSourceFact->rawValue().toString() != videoSourceRTSP) {
+            _videoSourceFact->setRawValue(videoSourceRTSP);
         }
         connect(_videoSourceFact, &Fact::valueChanged, this, &VideoSettings::_configChanged);
     }
@@ -239,6 +243,11 @@ DECLARE_SETTINGSFACT_NO_FUNC(VideoSettings, rtspUrl)
 {
     if (!_rtspUrlFact) {
         _rtspUrlFact = _createSettingsFact(rtspUrlName);
+        // KAN-61: a previously saved empty URL blocks full view. Leave the placeholder
+        // until Connect replaces it with the vehicle camera URL.
+        if (_rtspUrlFact->rawValue().toString().trimmed().isEmpty()) {
+            _rtspUrlFact->setRawValue(QString::fromLatin1(disconnectedRtspPlaceholder));
+        }
         connect(_rtspUrlFact, &Fact::valueChanged, this, &VideoSettings::_configChanged);
     }
     return _rtspUrlFact;
@@ -357,8 +366,8 @@ void VideoSettings::_configChanged(QVariant)
 //   Not selected (0):        do nothing -- the profile-selection dialog will fire
 //                            this again after the user picks a profile.
 //
-// Empty stored URLs are ignored (the operator hasn't entered one yet). We also leave
-// videoSource alone; if the operator is on UDP/TCP that's a deliberate choice.
+// Empty stored URLs are ignored (the operator hasn't entered one yet). The video source
+// is forced to RTSP: operators cannot change it, and a non-RTSP source ignores the URL.
 void VideoSettings::_applyStratumProfileToRtsp()
 {
     auto *app = SettingsManager::instance()->appSettings();
@@ -375,6 +384,16 @@ void VideoSettings::_applyStratumProfileToRtsp()
     const QString  ir          = irRtspUrl()->rawValue().toString();
     const uint32_t daggerCam   = daggerCamera()->rawValue().toUInt();
 
+    if (profile != 1 && profile != 2) {
+        // Profile not selected yet -- wait for the dialog.
+        return;
+    }
+    // Do this before the TV/IR early returns. A matching camera URL is useless if the
+    // source is still UDP or disabled.
+    if (videoSource()->rawValue().toString() != videoSourceRTSP) {
+        videoSource()->setRawValue(videoSourceRTSP);
+    }
+
     QString target;
     if (profile == 2) {                                     // Dagger
         if (daggerCam == 1) {                               // C12 selected
@@ -385,15 +404,12 @@ void VideoSettings::_applyStratumProfileToRtsp()
         } else {                                            // A2 mini selected
             target = a2Feed;
         }
-    } else if (profile == 1) {                              // Dropper
+    } else {                                                // Dropper
         // If the pipeline is already pinned to one of the two Dropper feeds, keep it
         // (preserves TV/IR toggle state). Otherwise default to TV.
         if (!tv.isEmpty() && active == tv) return;
         if (!ir.isEmpty() && active == ir) return;
         target = tv;
-    } else {
-        // Profile not selected yet -- wait for the dialog.
-        return;
     }
 
     if (target.isEmpty() || target == active) {

@@ -153,7 +153,7 @@ void VehicleThermalMonitor::refresh()
         _flightAlertLatch |= flightWarnMask;
         const QString flightReason = tr("Temperature too high (limit %1 °C): %2.")
             .arg(_state.flightWarnC, 0, 'f', 0).arg(flightHot.join(QStringLiteral(", ")));
-        QGC::showAppMessage(tr("Vehicle %1: %2 Flight controls have not been changed.").arg(_vehicle->id()).arg(flightReason));
+        QGC::showCriticalVehicleMessage(tr("Vehicle %1: %2 Flight controls have not been changed.").arg(_vehicle->id()).arg(flightReason));
     }
     emit updated();
 }
@@ -164,12 +164,12 @@ bool VehicleThermalMonitor::blockCommand()
     if (!_groundBlocked) {
         if (!_confirmedGround && (_result.criticalMask & ~_alertLatch)) {
             _alertLatch |= _result.criticalMask;
-            QGC::showAppMessage(tr("Vehicle %1: %2 Ground is not confirmed; flight controls have not been blocked.")
+            QGC::showCriticalVehicleMessage(tr("Vehicle %1: %2 Ground is not confirmed; flight controls have not been blocked.")
                                .arg(_vehicle->id()).arg(_reason));
         }
         return false;
     }
     qCWarning(VehicleThermalLog) << "Ground command blocked for vehicle" << _vehicle->id() << _reason;
-    QGC::showAppMessage(tr("Command blocked by the ground thermal check. %1").arg(_reason));
+    QGC::showCriticalVehicleMessage(tr("Command blocked by the ground thermal check. %1").arg(_reason));
     return true;
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 
 import QGroundControl
 import QGroundControl.Controls
@@ -21,7 +22,18 @@ Rectangle {
     readonly property real _rowPadding: ScreenTools.defaultFontPixelWidth
     readonly property var  _vs:      QGroundControl.settingsManager.videoSettings
     readonly property var  _vm:      QGroundControl.videoManager
+    readonly property var  _mh:      QGroundControl.settingsManager.microhardSettings
     readonly property bool _dev:     QGroundControl.corePlugin.stratumDevBuild
+
+    // Survives leaving the Assets page. savedHost is the admin value to restore on
+    // disconnect unless the operator edited Air radio IP after connect.
+    Settings {
+        id:       airRadioState
+        category: "StratumKan60AirRadio"
+        property string savedHost: ""
+        property string appliedHost: ""
+        property bool   autoApplied: false
+    }
 
     QGCPalette { id: qgcPal; colorGroupEnabled: true }
 
@@ -168,8 +180,56 @@ Rectangle {
         unregisterSigningKey(serial, name)
         if (wasLive) {
             _vm.clearDeviceCamera()
+            releaseConnectedAirRadio()
         }
         return cfg !== null
+    }
+
+    // KAN-60: use the connected vehicle's data-link IP as the air radio host for SNR.
+    // The Telnet port and the other radio settings are left alone. The admin field stays
+    // editable; an edit is kept. Otherwise disconnect restores the previous admin value
+    // so the vehicle IP is not left polling.
+    function _setAirRadioHost(host) {
+        if (!_mh || !_mh.airRadioHost) {
+            return
+        }
+        var next = host ? String(host).trim() : ""
+        var current = String(_mh.airRadioHost.rawValue)
+        if (current === next) {
+            return
+        }
+        _mh.airRadioHost.rawValue = next
+    }
+
+    function applyConnectedAirRadio(ip) {
+        var host = ip ? String(ip).trim() : ""
+        if (host.length === 0 || !_mh || !_mh.airRadioHost) {
+            return
+        }
+        // Drop a port if one was ever included. Only the IP is applied.
+        var colon = host.lastIndexOf(":")
+        if (colon > 0 && host.indexOf(":") === colon) {
+            host = host.substring(0, colon)
+        }
+        if (!airRadioState.autoApplied) {
+            airRadioState.savedHost = String(_mh.airRadioHost.rawValue)
+        }
+        airRadioState.appliedHost = host
+        airRadioState.autoApplied = true
+        _setAirRadioHost(host)
+    }
+
+    function releaseConnectedAirRadio() {
+        if (!airRadioState.autoApplied || !_mh || !_mh.airRadioHost) {
+            airRadioState.autoApplied = false
+            return
+        }
+        var current = String(_mh.airRadioHost.rawValue)
+        // An edit in the admin panel is kept. Otherwise put the previous admin IP back.
+        if (current === airRadioState.appliedHost) {
+            _setAirRadioHost(airRadioState.savedHost)
+        }
+        airRadioState.autoApplied = false
     }
 
     // Remove an asset row reliably. Runs in the page (root) context so the save still
@@ -268,6 +328,7 @@ Rectangle {
                     existing.localPort = r.port
                 }
                 lm.createConnectedLink(existing)
+                applyConnectedAirRadio(r.dataIp)
                 return true
             }
         }
@@ -278,6 +339,7 @@ Rectangle {
         cfg.addHost(r.dataIp, r.port)
         lm.endCreateConfiguration(cfg)
         lm.createConnectedLink(cfg)
+        applyConnectedAirRadio(r.dataIp)
         return true
     }
 
