@@ -4,21 +4,77 @@
 #include <QtCore/QtNumeric>
 #include <QtPositioning/QGeoCoordinate>
 
+#include <cstring>
+
 QGC_LOGGING_CATEGORY(TerrainTileLog, "Terrain.terraintile");
+
+namespace {
+
+bool readTileHeader(const QByteArray &byteArray, TerrainTile::TileInfo_t &info, int &dataOffset)
+{
+    // Two on-disk layouts exist for the same fields:
+    //   * Q_PACKED (48 bytes, grid size at offset 44) — tiles serialized by this build
+    //   * naturally aligned (56 bytes, 4 bytes of padding before avg and after the grid
+    //     size, data at offset 56) — imported offline databases such as the Copernicus
+    //     .qgctiledb sets. A packed read of those tiles sees a garbage grid size and
+    //     rejects the tile, so the elevation query never completes.
+    struct Layout {
+        int headerBytes;
+        int avgOffset;
+        int gridOffset;
+    };
+    const Layout layouts[] = {
+        { static_cast<int>(sizeof(TerrainTile::TileInfo_t)), 36, 44 },
+        { 56, 40, 48 },
+    };
+
+    const int total = byteArray.size();
+    const auto *raw = reinterpret_cast<const uint8_t*>(byteArray.constData());
+    for (const Layout &layout : layouts) {
+        if (total < layout.headerBytes || layout.gridOffset + 4 > layout.headerBytes) {
+            continue;
+        }
+        TerrainTile::TileInfo_t candidate{};
+        std::memcpy(&candidate.swLat, raw + 0, sizeof(double));
+        std::memcpy(&candidate.swLon, raw + 8, sizeof(double));
+        std::memcpy(&candidate.neLat, raw + 16, sizeof(double));
+        std::memcpy(&candidate.neLon, raw + 24, sizeof(double));
+        std::memcpy(&candidate.minElevation, raw + 32, sizeof(int16_t));
+        std::memcpy(&candidate.maxElevation, raw + 34, sizeof(int16_t));
+        std::memcpy(&candidate.avgElevation, raw + layout.avgOffset, sizeof(double));
+        std::memcpy(&candidate.gridSizeLat, raw + layout.gridOffset, sizeof(int16_t));
+        std::memcpy(&candidate.gridSizeLon, raw + layout.gridOffset + 2, sizeof(int16_t));
+
+        if (candidate.gridSizeLat <= 0 || candidate.gridSizeLon <= 0
+            || candidate.gridSizeLat > 10000 || candidate.gridSizeLon > 10000) {
+            continue;
+        }
+        const int dataBytes = static_cast<int>(sizeof(int16_t)) * candidate.gridSizeLat * candidate.gridSizeLon;
+        if (layout.headerBytes + dataBytes != total) {
+            continue;
+        }
+        if (candidate.neLat < candidate.swLat || candidate.neLon < candidate.swLon) {
+            continue;
+        }
+        info = candidate;
+        dataOffset = layout.headerBytes;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 TerrainTile::TerrainTile(const QByteArray &byteArray)
 {
     qCDebug(TerrainTileLog) << this;
 
-    constexpr int cTileHeaderBytes = static_cast<int>(sizeof(TileInfo_t));
     const int cTileBytesAvailable = byteArray.size();
-
-    if (cTileBytesAvailable < cTileHeaderBytes) {
-        qCWarning(TerrainTileLog) << "Terrain tile binary data too small for TileInfo_t header";
+    int cTileHeaderBytes = 0;
+    if (!readTileHeader(byteArray, _tileInfo, cTileHeaderBytes)) {
+        qCWarning(TerrainTileLog) << "Terrain tile binary data is not a readable elevation tile, size" << cTileBytesAvailable;
         return;
     }
-
-    _tileInfo = *reinterpret_cast<const TileInfo_t*>(byteArray.constData());
 
     if (_tileInfo.gridSizeLat <= 0 || _tileInfo.gridSizeLon <= 0) {
         qCWarning(TerrainTileLog) << "Invalid grid dimensions:" << _tileInfo.gridSizeLat << _tileInfo.gridSizeLon;

@@ -63,6 +63,9 @@ class StandoffGeometry : public QObject
     // by the next requestTargetElevation() call.
     Q_PROPERTY(bool           elevationPending READ elevationPending NOTIFY changed)
     Q_PROPERTY(bool           elevationFailed  READ elevationFailed  NOTIFY changed)
+    Q_PROPERTY(double         foundElevation   READ foundElevation   NOTIFY changed)
+    Q_PROPERTY(double         foundLatitude    READ foundLatitude    NOTIFY changed)
+    Q_PROPERTY(double         foundLongitude   READ foundLongitude   NOTIFY changed)
 
 public:
     static constexpr double kDefaultDistance = 100.0;   ///< default R [m]
@@ -109,6 +112,9 @@ public:
 
     bool elevationPending() const { return _elevationPending; }
     bool elevationFailed() const  { return _elevationFailed; }
+    double foundElevation() const { return _foundElevation; }
+    double foundLatitude() const  { return _foundLatitude; }
+    double foundLongitude() const { return _foundLongitude; }
 
     /// Read AMSL from the offline Copernicus elevation tiles for this lat/lon.
     /// Result is targetElevationFound(latitude, longitude, amslMeters). A later request
@@ -138,4 +144,7 @@ private:
     bool           _elevationPending = false;
     bool           _elevationFailed  = false;
     int            _elevationGeneration = 0;
+    double         _foundElevation = qQNaN();
+    double         _foundLatitude = qQNaN();
+    double         _foundLongitude = qQNaN();
 };

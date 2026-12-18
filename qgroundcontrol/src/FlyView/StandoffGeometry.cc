@@ -5,6 +5,7 @@
 #include "QGCGeo.h"
 #include "SettingsManager.h"
 #include "TerrainQuery.h"
+#include "TerrainTileManager.h"
 
 #include <cmath>
 #include <initializer_list>
@@ -208,6 +209,9 @@ double StandoffGeometry::linkRangeLimit() const { return limitValue(flyViewSetti
 void StandoffGeometry::requestTargetElevation(double latitude, double longitude)
 {
     const int generation = ++_elevationGeneration;
+    _foundElevation = qQNaN();
+    _foundLatitude = qQNaN();
+    _foundLongitude = qQNaN();
 
     auto finish = [this](bool pending, bool failed) {
         if (_elevationPending == pending && _elevationFailed == failed) {
@@ -224,6 +228,16 @@ void StandoffGeometry::requestTargetElevation(double latitude, double longitude)
         return;
     }
 
+    double cached = qQNaN();
+    if (TerrainTileManager::instance()->cachedElevation(QGeoCoordinate(latitude, longitude), cached)) {
+        _foundLatitude = latitude;
+        _foundLongitude = longitude;
+        _foundElevation = cached;
+        finish(false, false);
+        emit targetElevationFound(latitude, longitude, cached);
+        return;
+    }
+
     finish(true, false);
 
     // Same path mission items use: TerrainTileManager reads the imported Copernicus
@@ -237,6 +251,11 @@ void StandoffGeometry::requestTargetElevation(double latitude, double longitude)
         const bool haveHeight = success && !heights.isEmpty() && std::isfinite(heights.first());
         _elevationPending = false;
         _elevationFailed = !haveHeight;
+        if (haveHeight) {
+            _foundLatitude = latitude;
+            _foundLongitude = longitude;
+            _foundElevation = heights.first();
+        }
         emit changed();
         if (haveHeight) {
             emit targetElevationFound(latitude, longitude, heights.first());

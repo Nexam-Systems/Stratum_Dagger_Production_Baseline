@@ -560,13 +560,14 @@ Item {
             height:          parseFloat(standoffHeightField.text)
             direction:       parseFloat(standoffDirectionField.text)
             gcsCoordinate:   QGroundControl.qgcPositionManger.gcsPosition
+            function onChanged() { standoffPanel._applyFoundElevation() }
             function onTargetElevationFound(latitude, longitude, amslMeters) {
                 var current = standoffPanel._targetFromFields()
                 if (!current.isValid)
                     return
-                if (Math.abs(current.latitude - latitude) > 1e-7 || Math.abs(current.longitude - longitude) > 1e-7)
+                if (Math.abs(current.latitude - latitude) > 1e-6 || Math.abs(current.longitude - longitude) > 1e-6)
                     return
-                standoffAltitudeField.text = amslMeters.toFixed(0)
+                standoffAltitudeField.text = Number(amslMeters).toFixed(0)
             }
         }
         // Set Standoff is blocked until altitude, distance, height and direction are valid.
@@ -656,6 +657,19 @@ Item {
             _elevationKey = key
             standoffAltitudeField.text = ""
             standoffGeometry.requestTargetElevation(coordinate.latitude, coordinate.longitude)
+            _applyFoundElevation()
+        }
+        function _applyFoundElevation() {
+            if (!isFinite(standoffGeometry.foundElevation))
+                return
+            var current = _targetFromFields()
+            if (!current.isValid)
+                return
+            if (Math.abs(current.latitude - standoffGeometry.foundLatitude) > 1e-6)
+                return
+            if (Math.abs(current.longitude - standoffGeometry.foundLongitude) > 1e-6)
+                return
+            standoffAltitudeField.text = standoffGeometry.foundElevation.toFixed(0)
         }
 
         function _updatePending() {

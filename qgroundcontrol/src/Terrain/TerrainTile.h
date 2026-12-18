@@ -35,7 +35,6 @@ public:
     ///    @return average elevation
     double avgElevation() const { return (_isValid ? _tileInfo.avgElevation : qQNaN()); }
 
-protected:
     struct TileInfo_t {
         double  swLat, swLon, neLat, neLon;
         int16_t minElevation, maxElevation;
